@@ -518,11 +518,6 @@ function drawCar(x, y, w, h, color, isPlayer, plate){
 
   if (isPlayer){
     // أضواء أمامية
-    var lg = ctx.createRadialGradient(0, -h/2 - 26*scale, 4, 0, -h/2 - 26*scale, 74*scale);
-    lg.addColorStop(0, 'rgba(255,236,170,.30)');
-    lg.addColorStop(1, 'rgba(255,244,200,0)');
-    ctx.fillStyle = lg;
-    ctx.beginPath(); ctx.arc(0, -h/2 - 20*scale, 58*scale, 0, Math.PI*2); ctx.fill();
     ctx.fillStyle = '#fff8d6';
     roundRect(-w/2 + 6*scale, -h/2 + 2*scale, 11*scale, 5*scale, 2); ctx.fill();
     roundRect(w/2 - 17*scale, -h/2 + 2*scale, 11*scale, 5*scale, 2); ctx.fill();
@@ -570,7 +565,22 @@ function drawRoad(){
   ctx.fillRect(0, 0, roadX, H);
   ctx.fillRect(roadX + roadW, 0, W - roadX - roadW, H);
 
-  // نخيل / عمود نور على الأكتاف
+  // حبات رمل على الأكتاف
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = '#402a63';
+  for (var d = 0; d < 34; d++){
+    var leftSide = (d % 2) === 0;
+    var bandW = leftSide ? (roadX - 8) : (W - (roadX + roadW) - 8);
+    if (bandW < 8) continue;
+    var ddx = 3 + ((d * 53) % Math.max(1, Math.floor(bandW) - 4));
+    var ddx2 = leftSide ? ddx : roadX + roadW + 4 + ddx;
+    var ddy = ((d * 173 + G.scroll) % (H + 60)) - 30;
+    ctx.fillRect(ddx2, ddy, 2.2 * scale, 5 * scale);
+  }
+  ctx.restore();
+
+  // عمود نور على الأكتاف
   ctx.save();
   ctx.globalAlpha = 0.85;
   var spacing = 220 * scale;
@@ -677,6 +687,24 @@ function render(){
     ctx.translate((Math.random()-0.5)*G.shake, (Math.random()-0.5)*G.shake);
   }
   drawRoad();
+
+  // ضوء الطوموبيل
+  if (G.state === 'play' || G.state === 'over'){
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var beam = ctx.createLinearGradient(0, player.y - player.h * 0.4, 0, player.y - 300 * scale);
+    beam.addColorStop(0, 'rgba(255,238,190,.20)');
+    beam.addColorStop(1, 'rgba(255,238,190,0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(player.x - player.w * 0.34, player.y - player.h * 0.45);
+    ctx.lineTo(player.x - 82 * scale, player.y - 300 * scale);
+    ctx.lineTo(player.x + 82 * scale, player.y - 300 * scale);
+    ctx.lineTo(player.x + player.w * 0.34, player.y - player.h * 0.45);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
 
   // بيزان
   for (var i = 0; i < G.coins.length; i++) drawCoin(G.coins[i]);
