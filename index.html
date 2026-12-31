@@ -40,7 +40,8 @@
     justify-content:center;gap:14px;padding:28px 22px;text-align:center;
     background:radial-gradient(120% 80% at 50% 0%,rgba(88,28,135,.55),rgba(11,5,23,.93) 70%);
     backdrop-filter:blur(2px);transition:opacity .25s,transform .25s}
-  .screen.hide{opacity:0;pointer-events:none;transform:scale(1.02)}
+  .screen.hide{opacity:0;pointer-events:none;visibility:hidden;transform:scale(1.02)}
+  .screen.hide *{pointer-events:none!important}
   .logo{font-size:clamp(38px,13vw,60px);font-weight:800;line-height:1;
     background:linear-gradient(180deg,#e9d5ff,#a855f7 60%,#7c3aed);
     -webkit-background-clip:text;background-clip:text;color:transparent;
@@ -580,19 +581,19 @@ function drawRoad(){
     ctx.fillStyle = '#2f1b4d';
     ctx.fillRect(roadX + roadW + 6*scale, y, 3*scale, 46*scale);
     var gl = ctx.createRadialGradient(roadX + roadW + 7*scale, y, 2, roadX + roadW + 7*scale, y, 34*scale);
-    gl.addColorStop(0, 'rgba(255,214,140,.55)');
-    gl.addColorStop(1, 'rgba(255,214,140,0)');
+    gl.addColorStop(0, 'rgba(255,226,160,.30)');
+    gl.addColorStop(1, 'rgba(255,226,160,0)');
     ctx.fillStyle = gl;
-    ctx.beginPath(); ctx.arc(roadX + roadW + 7*scale, y, 34*scale, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(roadX + roadW + 7*scale, y, 26*scale, 0, Math.PI*2); ctx.fill();
     // عمود نور يسار (مزحزح)
     var y2 = y + spacing * 0.5;
     ctx.fillStyle = '#2f1b4d';
     ctx.fillRect(roadX - 9*scale, y2, 3*scale, 46*scale);
     var gl2 = ctx.createRadialGradient(roadX - 8*scale, y2, 2, roadX - 8*scale, y2, 34*scale);
-    gl2.addColorStop(0, 'rgba(255,214,140,.45)');
-    gl2.addColorStop(1, 'rgba(255,214,140,0)');
+    gl2.addColorStop(0, 'rgba(255,226,160,.24)');
+    gl2.addColorStop(1, 'rgba(255,226,160,0)');
     ctx.fillStyle = gl2;
-    ctx.beginPath(); ctx.arc(roadX - 8*scale, y2, 34*scale, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(roadX - 8*scale, y2, 26*scale, 0, Math.PI*2); ctx.fill();
   }
   ctx.restore();
 
