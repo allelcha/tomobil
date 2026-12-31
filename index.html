@@ -571,7 +571,7 @@ function reliefFromMask(w, h, maskFn, strength, roughSrc){
   for (i = 0; i < w * h; i++){
     if (!AO_ON) { aoMap[i] = 0; continue; }
     var cav = blurV[i] - hf[i];
-    aoMap[i] = cav > 0 ? Math.min(1, cav * 2.9) : 0;
+    aoMap[i] = cav > 0 ? Math.min(1, cav * 3.8) : 0;
   }
 
   var nX = new Float32Array(w * h), nY = new Float32Array(w * h), nZ = new Float32Array(w * h);
@@ -606,7 +606,7 @@ function reliefFromMask(w, h, maskFn, strength, roughSrc){
         var ndl = nX[i] * Lx + nY[i] * Ly + nZ[i] * Lz;
         if (ndl < 0) ndl = 0;
         var dark = 1 - ndl;
-        var al = Math.min(0.9, dark * 0.52 + aoMap[i] * 0.42) * (A / 255);
+        var al = Math.min(0.94, dark * 0.52 + aoMap[i] * 0.60) * (A / 255);
         sd[i*4] = 0; sd[i*4+1] = 0; sd[i*4+2] = 0; sd[i*4+3] = Math.round(al * 255);
         var rough = roughData ? (roughData[i*4] / 255) : (typeof roughSrc === 'number' ? roughSrc : 0.8);
         if (rough < 0) rough = 0; if (rough > 1) rough = 1;
@@ -744,10 +744,10 @@ function drawCar(x, y, w, h, color, isPlayer, plate){
 
   // ظل التلامس (ambient occlusion تحت الكرهبة)
   if (SHADOW){
-    ctx.globalAlpha = 0.85;
-    ctx.drawImage(SHADOW, -w * 0.78, -h * 0.30, w * 1.56, h * 1.26);
-    ctx.globalAlpha = 0.62;
-    ctx.drawImage(SHADOW, -w * 0.50, -h * 0.18, w * 1.00, h * 0.95);
+    ctx.globalAlpha = 0.92;
+    ctx.drawImage(SHADOW, -w * 1.05, -h * 0.52, w * 2.10, h * 1.75);
+    ctx.globalAlpha = 0.75;
+    ctx.drawImage(SHADOW, -w * 0.62, -h * 0.26, w * 1.24, h * 1.14);
     ctx.globalAlpha = 1;
   } else {
     ctx.globalAlpha = 0.35;
@@ -900,8 +900,8 @@ function drawSceneryItem(it, x, y, pal){
   ctx.translate(x, y);
   // ظل أرضي (AO) باش الحاجة تلسق في الأرض
   if (SHADOW){
-    ctx.globalAlpha = it.biome === 'town' ? 0.42 : 0.34;
-    ctx.drawImage(SHADOW, -30 * sz, 0, 60 * sz, 26 * sz);
+    ctx.globalAlpha = it.biome === 'town' ? 0.62 : 0.52;
+    ctx.drawImage(SHADOW, -34 * sz, -2 * sz, 68 * sz, 32 * sz);
     ctx.globalAlpha = 1;
   }
   if (it.biome === 'desert'){
