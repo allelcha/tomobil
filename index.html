@@ -519,12 +519,20 @@ function rrect(g, x, y, w, h, r){
 }
 
 // نصنعو خريطة ارتفاع من الشكل، نستخرجو منها الـ normals، ونخبزوها في 8 اتجاهات ضو
-function reliefFromMask(w, h, maskFn, strength){
+function reliefFromMask(w, h, maskFn, strength, roughSrc){
   strength = strength || 1.5;
   var c = document.createElement('canvas'); c.width = w; c.height = h;
   var g = c.getContext('2d');
   maskFn(g, w, h);
   var data = g.getImageData(0, 0, w, h).data;
+  // خريطة الخشونة: 0 = لمّاع (زجاج/دهان)، 1 = مطفي (رمل/حجر)
+  var roughData = null;
+  if (typeof roughSrc === 'function'){
+    var rc = document.createElement('canvas'); rc.width = w; rc.height = h;
+    var rg2 = rc.getContext('2d');
+    roughSrc(rg2, w, h);
+    roughData = rg2.getImageData(0, 0, w, h).data;
+  }
   var hf = new Float32Array(w * h);
   var i, x, y;
   for (y = 0; y < h; y++){
@@ -573,10 +581,14 @@ function reliefFromMask(w, h, maskFn, strength){
         var crease = Math.max(0, 1 - hf[i] * 1.5) * 0.30;
         var al = Math.min(0.86, dark * 0.62 + crease) * (A / 255);
         sd[i*4] = 0; sd[i*4+1] = 0; sd[i*4+2] = 0; sd[i*4+3] = Math.round(al * 255);
+        var rough = roughData ? (roughData[i*4] / 255) : (typeof roughSrc === 'number' ? roughSrc : 0.8);
+        if (rough < 0) rough = 0; if (rough > 1) rough = 1;
         var ndh = nX[i] * Hx + nY[i] * Hy + nZ[i] * Hz;
-        var sp = ndh > 0 ? Math.pow(ndh, 24) : 0;
-        pd[i*4] = 255; pd[i*4+1] = 248; pd[i*4+2] = 225;
-        pd[i*4+3] = Math.round(Math.min(1, sp * 2.4) * (A / 255) * 255);
+        var shin = 3 + (1 - rough) * (1 - rough) * 150;   // لمّاع = بقعة ضو صغيرة وحادة
+        var gain = 0.10 + (1 - rough) * 1.25;             // مطفي = لمعة واسعة وضعيفة
+        var sp = ndh > 0 ? Math.pow(ndh, shin) : 0;
+        pd[i*4] = 255; pd[i*4+1] = 250; pd[i*4+2] = 232;
+        pd[i*4+3] = Math.round(Math.min(1, sp * gain * 2.6) * (A / 255) * 255);
       }
     }
     sg.putImageData(simg, 0, 0);
@@ -591,6 +603,18 @@ function carMask(g, w, h){
   rrect(g, w * 0.10, h * 0.03, w * 0.80, h * 0.94, w * 0.18); g.fill();
   rrect(g, w * 0.18, h * 0.24, w * 0.64, h * 0.44, w * 0.10); g.fill();
 }
+// خشونة أجزاء الطوموبيل: الدهان لمّاع، الزجاج أكثر لمعان، اللوحة متوسطة
+function carRough(g, w, h){
+  g.fillStyle = '#3a3a3a';                       // دهان ~0.23
+  rrect(g, w * 0.10, h * 0.03, w * 0.80, h * 0.94, w * 0.18); g.fill();
+  rrect(g, w * 0.18, h * 0.24, w * 0.64, h * 0.44, w * 0.10); g.fill();
+  g.fillStyle = '#0d0d0d';                       // زجاج ~0.05 (ألمع حاجة)
+  rrect(g, w * 0.18, h * 0.12, w * 0.64, h * 0.18, w * 0.08); g.fill();
+  rrect(g, w * 0.20, h * 0.70, w * 0.60, h * 0.13, w * 0.06); g.fill();
+  g.fillStyle = '#6e6e6e';                       // لوحة الترقيم ~0.43
+  rrect(g, w * 0.22, h * 0.86, w * 0.56, h * 0.08, w * 0.03); g.fill();
+}
+
 function sceneryMask(type){
   return function(g, w, h){
     g.fillStyle = '#fff';
@@ -619,11 +643,14 @@ function sceneryMask(type){
   };
 }
 
+var ROUGH_SCENERY = { desert: 0.95, mountain: 0.86, town: 0.58, oasis: 0.8 };
 function buildRelief(){
-  RELIEF.car = reliefFromMask(72, 128, carMask, 2.1);
+  RELIEF.car = reliefFromMask(72, 128, carMask, 2.1, carRough);
 }
 function sceneryRelief(type){
-  if (!RELIEF.scenery[type]) RELIEF.scenery[type] = reliefFromMask(64, 64, sceneryMask(type), 1.8);
+  if (!RELIEF.scenery[type]){
+    RELIEF.scenery[type] = reliefFromMask(64, 64, sceneryMask(type), 1.8, ROUGH_SCENERY[type] || 0.85);
+  }
   return RELIEF.scenery[type];
 }
 
