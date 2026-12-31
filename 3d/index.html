@@ -38,6 +38,14 @@
     box-shadow:0 6px 22px rgba(180,20,40,.35);}
   #brake.on{background:rgba(230,50,70,.55);transform:scale(.96);}
 
+  /* ---------- دواسة البنزين ---------- */
+  #gas{position:fixed;bottom:calc(26px + env(safe-area-inset-bottom));left:212px;z-index:6;pointer-events:auto;touch-action:none;
+    width:86px;height:86px;border-radius:50%;background:rgba(40,190,110,.26);
+    border:2px solid rgba(90,255,160,.62);color:#d9ffe9;font-weight:800;font-size:15px;
+    display:flex;align-items:center;justify-content:center;backdrop-filter:blur(6px);
+    box-shadow:0 6px 22px rgba(20,150,80,.35);}
+  #gas.on{background:rgba(50,220,130,.55);transform:scale(.96);}
+
   /* ---------- الشاشات ---------- */
   .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
     padding:28px;text-align:center;
@@ -109,6 +117,7 @@
     .pill small{font-size:9px;}
     .biome{top:calc(58px + env(safe-area-inset-top));font-size:11px;}
     #brake{width:74px;height:74px;bottom:calc(12px + env(safe-area-inset-bottom));left:14px;font-size:13px;}
+    #gas{width:74px;height:74px;bottom:calc(12px + env(safe-area-inset-bottom));left:182px;font-size:13px;}
     #wheel{width:108px;height:108px;bottom:calc(10px + env(safe-area-inset-bottom));right:12px;}
     #nitro{width:66px;height:66px;bottom:calc(12px + env(safe-area-inset-bottom));left:96px;font-size:11px;}
     #toast{top:calc(104px + env(safe-area-inset-top));font-size:13px;padding:7px 15px;}
@@ -176,6 +185,7 @@
 </div>
 
 <div id="brake" class="hidden">فران</div>
+<div id="gas" class="hidden">بنزين</div>
 <div id="nitro" class="hidden"><span class="bolt">⚡</span><span>نيترو</span></div>
 <div id="snd">🔊</div>
 <div id="toast"></div>
@@ -210,6 +220,7 @@
   <div class="row"><button id="startBtn">ابدا السياقة</button><button id="raceBtn" class="ghost">🏁 سباق</button><button id="timeBtn" class="ghost">⏱ الوقت</button></div>
   <div class="row" style="margin-top:10px"><button id="shopBtn" class="ghost">🚗 الكراج</button></div>
   <p class="best">أحسن مسافة: <span id="bestMenu">0</span> متر · 🪙 <span id="walletMenu">0</span></p>
+  <p class="best" style="margin-top:8px;opacity:.8">🟢 بنزين · 🔴 فران · 🛞 الطارة · ⚡ نيترو</p>
 </div>
 
 <div id="shop" class="screen hidden">
@@ -260,13 +271,13 @@ window.onerror = function(m, s, l, c, e){ document.title = 'ERR: ' + m + ' @' + 
 <script src="m7.js"></script>
 <script src="m8.js"></script>
 <script src="m9.js"></script>
-<script src="gl.js?v=23"></script>
+<script src="gl.js?v=24"></script>
 
 
-<script src="g1.js?v=23"></script>
-<script src="g2.js?v=23"></script>
-<script src="g3.js?v=23"></script>
-<script src="g4.js?v=23"></script>
-<script src="g5.js?v=23"></script>
+<script src="g1.js?v=24"></script>
+<script src="g2.js?v=24"></script>
+<script src="g3.js?v=24"></script>
+<script src="g4.js?v=24"></script>
+<script src="g5.js?v=24"></script>
 </body>
 </html>
