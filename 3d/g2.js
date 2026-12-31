@@ -136,6 +136,8 @@ function makeCar(paintHex, opts) {
     var ex = new THREE.Mesh(GEO_CAR_TAIL, MAT_CAR_CHROME);
     ex.scale.set(0.16, 0.09, 0.10); ex.position.set(0.44, 0.33, -2.14); g.add(ex);
   }
+  g.userData.proc = g.children.slice();
+  if (opts.model) useRealModel(g, opts.model);
   return { group: g, wheels: ws, paint: paint, head: headMat };
 }
 
@@ -188,6 +190,71 @@ var REAL_CAR = null, realCarReady = false;
       window.__carLoaded = true;
     }, function (err) { window.__carError = String(err && err.message || err); });
   } catch (e) { window.__carError = String(e && e.message || e); }
+})();
+
+/* ---------- مكتبة موديلات السيارات ---------- */
+var CAR_LIB = { ready: {}, pending: [] };
+var MODEL_FLIP = {};
+
+function fitCarModel(root, len, key) {
+  var box = new THREE.Box3().setFromObject(root);
+  var size = box.getSize(new THREE.Vector3());
+  if (size.x > size.z) root.rotation.y = Math.PI / 2;
+  if (MODEL_FLIP[key]) root.rotation.y += Math.PI;
+  root.updateMatrixWorld(true);
+  box.setFromObject(root); size = box.getSize(new THREE.Vector3());
+  root.scale.setScalar(len / Math.max(0.001, size.z));
+  root.updateMatrixWorld(true);
+  box.setFromObject(root);
+  var c = box.getCenter(new THREE.Vector3());
+  root.position.x -= c.x; root.position.z -= c.z; root.position.y -= box.min.y;
+  root.traverse(function (o) {
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+  });
+  return root;
+}
+
+function mountRealModel(group, proto) {
+  if (group.userData.real) return;
+  var clone = proto.clone(true);
+  var proc = group.userData.proc || [];
+  for (var i = 0; i < proc.length; i++) proc[i].visible = false;
+  group.userData.real = clone;
+  group.add(clone);
+}
+
+function useRealModel(group, key) {
+  if (group.userData.real) return;
+  if (CAR_LIB.ready[key]) { mountRealModel(group, CAR_LIB.ready[key]); return; }
+  CAR_LIB.pending.push({ group: group, key: key });
+}
+
+(function loadCarModels() {
+  var MB = window.__MB;
+  if (!MB || !THREE.GLTFLoader) return;
+  if (window.location.search.indexOf('nocar=1') >= 0) return;
+  var keys = [], k;
+  for (k in MB) if (Object.prototype.hasOwnProperty.call(MB, k)) keys.push(k);
+  var ldr = new THREE.GLTFLoader();
+  var done = 0;
+  keys.forEach(function (key) {
+    try {
+      var s = MB[key]; MB[key] = null;
+      var bin = atob(s), n = bin.length, buf = new Uint8Array(n);
+      for (var i = 0; i < n; i++) buf[i] = bin.charCodeAt(i);
+      ldr.parse(buf.buffer, '', function (gltf) {
+        CAR_LIB.ready[key] = fitCarModel(gltf.scene, key === 'police' ? 4.60 : 4.35, key);
+        done++; window.__modelsLoaded = done;
+        var keep = [];
+        for (var j = 0; j < CAR_LIB.pending.length; j++) {
+          var p = CAR_LIB.pending[j];
+          if (CAR_LIB.ready[p.key]) mountRealModel(p.group, CAR_LIB.ready[p.key]);
+          else keep.push(p);
+        }
+        CAR_LIB.pending = keep;
+      }, function (err) { window.__modelsError = String(err && err.message || err); });
+    } catch (e) { window.__modelsError = String(e && e.message || e); }
+  });
 })();
 
 /* ---------- البيئات ---------- */
@@ -488,12 +555,13 @@ var lamps = new Pool(12, 52, makeLamp);
 
 /* ---------- المرور ---------- */
 var TRAFFIC_COLORS = [0xe8e8ea, 0x1f6fb2, 0xc1121f, 0x2a9d8f, 0xe9a44c, 0x8a8f98];
-function makeTrafficCar(color) {
-  return makeCar(color, { detail: false }).group;
+var TRAFFIC_MODELS = ['sedan', 'hatch', 'taxi'];
+function makeTrafficCar(color, key) {
+  return makeCar(color, { detail: false, model: key || 'sedan' }).group;
 }
 var traffic = [];
 for (var ti = 0; ti < 7; ti++) {
-  var tc = makeTrafficCar(TRAFFIC_COLORS[ti % TRAFFIC_COLORS.length]);
+  var tc = makeTrafficCar(TRAFFIC_COLORS[ti % TRAFFIC_COLORS.length], TRAFFIC_MODELS[ti % TRAFFIC_MODELS.length]);
   scene.add(tc);
   traffic.push({
     obj: tc,
@@ -515,7 +583,7 @@ var _polMat = {
 };
 (function buildPolice() {
   for (var i = 0; i < POLICE_N; i++) {
-    var car = makeCar(0xf2f4fa, { detail: true });
+    var car = makeCar(0xf2f4fa, { detail: true, model: 'police' });
     // شريط الأضواء فوق السقف
     var barB = new THREE.Mesh(GEO_CAR_TAIL, _polMat.blue);
     barB.scale.set(0.34, 0.09, 0.20); barB.position.set(-0.26, 1.42, -0.30); car.group.add(barB);
@@ -600,7 +668,7 @@ var rivals = [];
 var RIVAL_COLORS = [0xe63946, 0x2a9d8f, 0xf4a261, 0x457b9d];
 (function buildRivals() {
   for (var i = 0; i < 3; i++) {
-    var c = makeCar(RIVAL_COLORS[i % RIVAL_COLORS.length], { detail: true });
+    var c = makeCar(RIVAL_COLORS[i % RIVAL_COLORS.length], { detail: true, model: ['hatch', 'taxi', 'sedan'][i % 3] });
     c.group.visible = false;
     scene.add(c.group);
     rivals.push({ obj: c.group, dist: -10 - i * 8, speed: 0, lane: (i - 1) * 2.4, base: 44 + i * 2.5, ph: i * 1.7, finished: false });
