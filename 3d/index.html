@@ -46,6 +46,18 @@
     box-shadow:0 6px 22px rgba(20,150,80,.35);}
   #gas.on{background:rgba(50,220,130,.55);transform:scale(.96);}
 
+  /* ---------- أزرار ثانوية: هاند، رجوع، ضو، كلاكسون ---------- */
+  .sbtn{position:fixed;z-index:6;pointer-events:auto;touch-action:none;
+    width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:12px;color:#efeaff;background:rgba(28,26,40,.46);
+    border:1.5px solid rgba(180,170,255,.5);backdrop-filter:blur(6px);}
+  .sbtn.on{background:rgba(150,110,255,.62);border-color:rgba(220,200,255,.9);}
+  .sbtn.hidden{display:none;}
+  #handbrake{bottom:calc(124px + env(safe-area-inset-bottom));left:20px;}
+  #reverse{bottom:calc(124px + env(safe-area-inset-bottom));left:80px;}
+  #lightsBtn{bottom:calc(124px + env(safe-area-inset-bottom));left:140px;}
+  #hornBtn{bottom:calc(124px + env(safe-area-inset-bottom));left:200px;}
+
   /* ---------- الشاشات ---------- */
   .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
     padding:28px;text-align:center;
@@ -118,6 +130,11 @@
     .biome{top:calc(58px + env(safe-area-inset-top));font-size:11px;}
     #brake{width:74px;height:74px;bottom:calc(12px + env(safe-area-inset-bottom));left:14px;font-size:13px;}
     #gas{width:74px;height:74px;bottom:calc(12px + env(safe-area-inset-bottom));left:182px;font-size:13px;}
+    .sbtn{width:44px;height:44px;font-size:11px;border-radius:12px;}
+    #handbrake{bottom:calc(94px + env(safe-area-inset-bottom));left:14px;}
+    #reverse{bottom:calc(94px + env(safe-area-inset-bottom));left:62px;}
+    #lightsBtn{bottom:calc(94px + env(safe-area-inset-bottom));left:110px;}
+    #hornBtn{bottom:calc(94px + env(safe-area-inset-bottom));left:158px;}
     #wheel{width:108px;height:108px;bottom:calc(10px + env(safe-area-inset-bottom));right:12px;}
     #nitro{width:66px;height:66px;bottom:calc(12px + env(safe-area-inset-bottom));left:96px;font-size:11px;}
     #toast{top:calc(104px + env(safe-area-inset-top));font-size:13px;padding:7px 15px;}
@@ -186,6 +203,10 @@
 
 <div id="brake" class="hidden">فران</div>
 <div id="gas" class="hidden">بنزين</div>
+<div id="handbrake" class="sbtn hidden">هاند</div>
+<div id="reverse" class="sbtn hidden">رجوع</div>
+<div id="lightsBtn" class="sbtn hidden">💡</div>
+<div id="hornBtn" class="sbtn hidden">📢</div>
 <div id="nitro" class="hidden"><span class="bolt">⚡</span><span>نيترو</span></div>
 <div id="snd">🔊</div>
 <div id="toast"></div>
@@ -220,7 +241,7 @@
   <div class="row"><button id="startBtn">ابدا السياقة</button><button id="raceBtn" class="ghost">🏁 سباق</button><button id="timeBtn" class="ghost">⏱ الوقت</button></div>
   <div class="row" style="margin-top:10px"><button id="shopBtn" class="ghost">🚗 الكراج</button></div>
   <p class="best">أحسن مسافة: <span id="bestMenu">0</span> متر · 🪙 <span id="walletMenu">0</span></p>
-  <p class="best" style="margin-top:8px;opacity:.8">🟢 بنزين · 🔴 فران · 🛞 الطارة · ⚡ نيترو</p>
+  <p class="best" style="margin-top:8px;opacity:.8">🟢 بنزين · 🔴 فران · 🛞 الطارة · ⚡ نيترو · 🟣 هاند للدرافت · رجوع · 💡 · 📢</p>
 </div>
 
 <div id="shop" class="screen hidden">
@@ -271,13 +292,13 @@ window.onerror = function(m, s, l, c, e){ document.title = 'ERR: ' + m + ' @' + 
 <script src="m7.js"></script>
 <script src="m8.js"></script>
 <script src="m9.js"></script>
-<script src="gl.js?v=24"></script>
+<script src="gl.js?v=25"></script>
 
 
-<script src="g1.js?v=24"></script>
-<script src="g2.js?v=24"></script>
-<script src="g3.js?v=24"></script>
-<script src="g4.js?v=24"></script>
-<script src="g5.js?v=24"></script>
+<script src="g1.js?v=25"></script>
+<script src="g2.js?v=25"></script>
+<script src="g3.js?v=25"></script>
+<script src="g4.js?v=25"></script>
+<script src="g5.js?v=25"></script>
 </body>
 </html>
