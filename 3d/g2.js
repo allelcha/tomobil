@@ -279,6 +279,13 @@ var BIOMES = [
     skyTop: 0x122a4a, horizon: 0xffb680, fog: 0xa9bccf,
     sun: 0xffe0b0, sunI: 1.9, hemiSky: 0x9fc4ff, hemiGround: 0x4a3b2a,
     water: 0x1f5f7a, waterOn: true
+  },
+  { // 3 — المدينة
+    name: 'المدينة', key: 'city',
+    ground: 0x8a867f, groundRough: 0.98,
+    skyTop: 0x25314a, horizon: 0xc9b6a2, fog: 0xb6aea3,
+    sun: 0xffe9c8, sunI: 1.65, hemiSky: 0x9fb0c8, hemiGround: 0x4a453e,
+    water: 0x2f6f8a, waterOn: false
   }
 ];
 var BIOME_LEN = 760;
@@ -553,6 +560,123 @@ var stoneHouses = new Pool(6, 140, makeStoneHouse);
 var signs = new Pool(6, 190, makeSign);
 var lamps = new Pool(12, 52, makeLamp);
 
+/* ---------- المدينة ---------- */
+var _cityWinTex = (function () {
+  var c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  var x = c.getContext('2d');
+  x.fillStyle = '#1d2129'; x.fillRect(0, 0, 64, 64);
+  for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) {
+    var lit = ((i * 7 + j * 13 + 5) % 5) < 3;
+    x.fillStyle = lit ? '#ffe6a8' : '#2b3140';
+    x.fillRect(i * 16 + 3, j * 16 + 4, 10, 9);
+  }
+  var t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.encoding = THREE.sRGBEncoding;
+  return t;
+})();
+
+function makeBuilding(i) {
+  var g = new THREE.Group();
+  var r1 = hash2(i * 3.1, 1.7), r2 = hash2(i * 5.3, 2.9), r3 = hash2(i * 7.9, 6.1);
+  var w = 6 + r1 * 7, d = 6 + r2 * 8, h = 9 + r3 * 25;
+  var tex = _cityWinTex.clone();
+  tex.needsUpdate = true;
+  tex.repeat.set(Math.max(1, Math.round(w / 3)), Math.max(1, Math.round(h / 3.2)));
+  var mat = new THREE.MeshStandardMaterial({
+    color: 0xd9d3c9, roughness: 0.86, metalness: 0.04,
+    map: tex, emissiveMap: tex, emissive: 0xffd9a0, emissiveIntensity: 0
+  });
+  var body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  body.position.y = h / 2; body.castShadow = true; body.receiveShadow = true;
+  g.add(body);
+  var roof = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 0.9, d * 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x8f8a82, roughness: 0.95 }));
+  roof.position.y = h + 0.45; g.add(roof);
+  // قاعدة كتغطي ميلان الأرض
+  var plinth = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, 5.5, d * 1.04),
+    new THREE.MeshStandardMaterial({ color: 0x8d877f, roughness: 0.97 }));
+  plinth.position.y = -2.5; plinth.receiveShadow = true; g.add(plinth);
+  g.userData.mat = mat;
+  return g;
+}
+
+function makeSidewalk() {
+  var m = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.3, 29),
+    new THREE.MeshStandardMaterial({ color: 0xb8b3ab, roughness: 0.96 }));
+  m.receiveShadow = true;
+  return m;
+}
+
+function makeTrafficLight(i) {
+  var g = new THREE.Group();
+  var metal = new THREE.MeshStandardMaterial({ color: 0x3b3f47, metalness: 0.8, roughness: 0.42 });
+  var post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 4.6, 6), metal);
+  post.position.y = 2.3; g.add(post);
+  var arm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 0.12), metal);
+  arm.position.set(-1.3, 4.5, 0); g.add(arm);
+  var box = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.92, 0.3),
+    new THREE.MeshStandardMaterial({ color: 0x181b20, roughness: 0.75 }));
+  box.position.set(-2.4, 4.05, 0); g.add(box);
+  var cols = [0xff2b2b, 0xffb020, 0x2bff5a];
+  var lamps = [];
+  for (var k = 0; k < 3; k++) {
+    var m = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 6),
+      new THREE.MeshStandardMaterial({ color: cols[k], emissive: cols[k], emissiveIntensity: 0.12, roughness: 0.4 }));
+    m.position.set(-2.4, 4.34 - k * 0.29, 0.17); g.add(m); lamps.push(m);
+  }
+  g.userData.lamps = lamps;
+  g.userData.phase = (i % 3);
+  return g;
+}
+
+function makeCrosswalk() {
+  var c = document.createElement('canvas'); c.width = 128; c.height = 32;
+  var x = c.getContext('2d');
+  x.clearRect(0, 0, 128, 32);
+  x.fillStyle = '#f0efe9';
+  for (var i = 0; i < 8; i++) x.fillRect(i * 16 + 3, 0, 9, 32);
+  var tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
+  var m = new THREE.Mesh(new THREE.PlaneGeometry(15, 3.6),
+    new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.9 }));
+  m.rotation.x = -Math.PI / 2;
+  return m;
+}
+
+var BILL_ADS = ['طوموبيل 3D', 'قهوة الصباح', 'روح للبحر', 'عنابة', 'شباب الجزائر', 'فول و زيت'];
+function makeBillboard(i) {
+  var g = new THREE.Group();
+  var postMat = new THREE.MeshStandardMaterial({ color: 0x5a6068, metalness: 0.7, roughness: 0.5 });
+  [-1.6, 1.6].forEach(function (x) {
+    var p = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 5.4, 6), postMat);
+    p.position.set(x, 2.7, 0); g.add(p);
+  });
+  var c = document.createElement('canvas'); c.width = 512; c.height = 192;
+  var x = c.getContext('2d');
+  var hue = (i * 47) % 360;
+  x.fillStyle = 'hsl(' + hue + ',62%,42%)';
+  x.fillRect(0, 0, 512, 192);
+  x.fillStyle = 'rgba(0,0,0,.28)'; x.fillRect(0, 120, 512, 72);
+  x.fillStyle = '#fff';
+  x.font = 'bold 66px system-ui, sans-serif';
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(BILL_ADS[i % BILL_ADS.length], 256, 74);
+  x.font = 'bold 30px system-ui, sans-serif';
+  x.fillStyle = '#ffe6a8';
+  x.fillText('الطريق الجزائري', 256, 148);
+  var tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
+  var panel = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.7, 0.16),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.25 }));
+  panel.position.y = 4.6; panel.castShadow = true; g.add(panel);
+  return g;
+}
+
+var cityBuildingsPool = new Pool(12, 38, makeBuilding);
+var sidewalks = new Pool(14, 28, makeSidewalk);
+var trafficLights = new Pool(9, 72, makeTrafficLight);
+var crosswalks = new Pool(4, 165, makeCrosswalk);
+var billboards = new Pool(5, 130, makeBillboard);
+
 /* ---------- المرور ---------- */
 var TRAFFIC_COLORS = [0xe8e8ea, 0x1f6fb2, 0xc1121f, 0x2a9d8f, 0xe9a44c, 0x8a8f98];
 var TRAFFIC_MODELS = ['sedan', 'hatch', 'taxi'];
@@ -787,6 +911,57 @@ function updateWorld(dt) {
     var glow = G.nightAmt;
     it.obj.userData.head.emissiveIntensity = 0.15 + glow * 5.0;
     it.obj.userData.beam.opacity = glow * 0.035;
+  });
+
+  // المدينة
+  var cityNow = biomeIndexAt(carZ);
+  cityBuildingsPool.update(carZ, function (it) {
+    var z = it.z, r = hash2(it.seed, 2.3);
+    var off = (15 + r * 27) * it.side;
+    var x = roadX(z) + off;
+    var hw = 7;
+    var gy = Math.min(terrainH(x, z), terrainH(x + hw, z), terrainH(x - hw, z),
+                      terrainH(x, z + hw), terrainH(x, z - hw));
+    it.obj.position.set(x, gy + 0.15, z);
+    it.obj.rotation.y = hash2(it.seed, 8.2) * 0.7 - 0.35 + (it.side > 0 ? Math.PI : 0);
+    it.obj.visible = biomeIndexAt(z) === 3;
+    if (it.obj.visible) it.obj.userData.mat.emissiveIntensity = 0.2 + G.nightAmt * 1.6;
+  });
+
+  sidewalks.update(carZ, function (it) {
+    var z = it.z, x = roadX(z) + it.side * 6.9;
+    it.obj.position.set(x, terrainH(x, z) + 0.2, z);
+    it.obj.rotation.y = Math.atan2(roadX(z + 2) - roadX(z - 2), 4);
+    it.obj.visible = biomeIndexAt(z) === 3;
+  });
+
+  crosswalks.update(carZ, function (it) {
+    var z = it.z;
+    it.obj.position.set(roadX(z), 0.23, z);
+    it.obj.rotation.z = Math.atan2(roadX(z + 2) - roadX(z - 2), 4);
+    it.obj.visible = biomeIndexAt(z) === 3;
+  });
+
+  billboards.update(carZ, function (it) {
+    var z = it.z, x = roadX(z) + it.side * 12.5;
+    it.obj.position.set(x, terrainH(x, z), z);
+    it.obj.rotation.y = it.side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    it.obj.visible = biomeIndexAt(z) === 3;
+  });
+
+  var tPhase = Math.floor(performance.now() / 1000) % 9;
+  trafficLights.update(carZ, function (it) {
+    var z = it.z, x = roadX(z) + it.side * 7.9;
+    it.obj.position.set(x, terrainH(x, z), z);
+    it.obj.rotation.y = it.side > 0 ? Math.PI : 0;
+    var on = biomeIndexAt(z) === 3;
+    it.obj.visible = on;
+    if (on) {
+      var st = (tPhase + it.obj.userData.phase * 3) % 9;
+      var lamps = it.obj.userData.lamps;
+      var live = st < 4 ? 0 : (st < 5 ? 1 : 2);
+      for (var li = 0; li < 3; li++) lamps[li].material.emissiveIntensity = (li === live ? 2.4 : 0.08);
+    }
   });
 
   // المرور
