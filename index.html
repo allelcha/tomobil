@@ -499,6 +499,175 @@ function roundRect(x, y, w, h, r){
   ctx.closePath();
 }
 
+/* ================= إضاءة بالـ normal maps ================= */
+var LIGHT_N = 8;
+var RELIEF = { car: null, scenery: {} };
+
+function rrect(g, x, y, w, h, r){
+  r = Math.min(r, w/2, h/2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.lineTo(x + w - r, y);
+  g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r);
+  g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  g.lineTo(x + r, y + h);
+  g.quadraticCurveTo(x, y + h, x, y + h - r);
+  g.lineTo(x, y + r);
+  g.quadraticCurveTo(x, y, x + r, y);
+  g.closePath();
+}
+
+// نصنعو خريطة ارتفاع من الشكل، نستخرجو منها الـ normals، ونخبزوها في 8 اتجاهات ضو
+function reliefFromMask(w, h, maskFn, strength){
+  strength = strength || 1.5;
+  var c = document.createElement('canvas'); c.width = w; c.height = h;
+  var g = c.getContext('2d');
+  maskFn(g, w, h);
+  var data = g.getImageData(0, 0, w, h).data;
+  var hf = new Float32Array(w * h);
+  var i, x, y;
+  for (y = 0; y < h; y++){
+    for (x = 0; x < w; x++){
+      i = y * w + x;
+      var a = data[i * 4 + 3] / 255;
+      if (a <= 0.02){ hf[i] = 0; continue; }
+      var nx = (x / (w - 1)) * 2 - 1, ny = (y / (h - 1)) * 2 - 1;
+      var dome = 1 - (nx * nx * 0.75 + ny * ny * 0.75);
+      if (dome < 0) dome = 0;
+      hf[i] = a * (0.12 + 0.88 * Math.sqrt(dome));
+    }
+  }
+  var nX = new Float32Array(w * h), nY = new Float32Array(w * h), nZ = new Float32Array(w * h);
+  for (y = 0; y < h; y++){
+    for (x = 0; x < w; x++){
+      i = y * w + x;
+      var hl = x > 0 ? hf[i - 1] : hf[i], hr = x < w - 1 ? hf[i + 1] : hf[i];
+      var hu = y > 0 ? hf[i - w] : hf[i], hd = y < h - 1 ? hf[i + w] : hf[i];
+      var dx = (hr - hl) * strength * 7;
+      var dy = (hd - hu) * strength * 7;
+      var len = Math.sqrt(dx * dx + dy * dy + 1);
+      nX[i] = -dx / len; nY[i] = -dy / len; nZ[i] = 1 / len;
+    }
+  }
+  var dirs = [];
+  for (var b = 0; b < LIGHT_N; b++){
+    var ang = b * 2 * Math.PI / LIGHT_N;
+    var Lx = Math.cos(ang), Ly = Math.sin(ang), Lz = 0.85;
+    var ll = Math.sqrt(Lx * Lx + Ly * Ly + Lz * Lz); Lx /= ll; Ly /= ll; Lz /= ll;
+    var Hx = Lx, Hy = Ly, Hz = Lz + 1;
+    var hh = Math.sqrt(Hx * Hx + Hy * Hy + Hz * Hz); Hx /= hh; Hy /= hh; Hz /= hh;
+    var shade = document.createElement('canvas'); shade.width = w; shade.height = h;
+    var spec = document.createElement('canvas'); spec.width = w; spec.height = h;
+    var sg = shade.getContext('2d'), pg = spec.getContext('2d');
+    var simg = sg.createImageData(w, h), pimg = pg.createImageData(w, h);
+    var sd = simg.data, pd = pimg.data;
+    for (y = 0; y < h; y++){
+      for (x = 0; x < w; x++){
+        i = y * w + x;
+        var A = data[i * 4 + 3];
+        if (!A) continue;
+        var ndl = nX[i] * Lx + nY[i] * Ly + nZ[i] * Lz;
+        if (ndl < 0) ndl = 0;
+        var dark = 1 - ndl;
+        var crease = Math.max(0, 1 - hf[i] * 1.5) * 0.30;
+        var al = Math.min(0.86, dark * 0.62 + crease) * (A / 255);
+        sd[i*4] = 0; sd[i*4+1] = 0; sd[i*4+2] = 0; sd[i*4+3] = Math.round(al * 255);
+        var ndh = nX[i] * Hx + nY[i] * Hy + nZ[i] * Hz;
+        var sp = ndh > 0 ? Math.pow(ndh, 24) : 0;
+        pd[i*4] = 255; pd[i*4+1] = 248; pd[i*4+2] = 225;
+        pd[i*4+3] = Math.round(Math.min(1, sp * 2.4) * (A / 255) * 255);
+      }
+    }
+    sg.putImageData(simg, 0, 0);
+    pg.putImageData(pimg, 0, 0);
+    dirs.push({ shade: shade, spec: spec });
+  }
+  return dirs;
+}
+
+function carMask(g, w, h){
+  g.fillStyle = '#fff';
+  rrect(g, w * 0.10, h * 0.03, w * 0.80, h * 0.94, w * 0.18); g.fill();
+  rrect(g, w * 0.18, h * 0.24, w * 0.64, h * 0.44, w * 0.10); g.fill();
+}
+function sceneryMask(type){
+  return function(g, w, h){
+    g.fillStyle = '#fff';
+    var cx = w / 2, cy = h / 2;
+    if (type === 'desert'){
+      g.beginPath(); g.ellipse(cx, cy, w * 0.42, h * 0.24, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(cx - w * 0.07, cy - h * 0.05, w * 0.23, h * 0.13, 0, 0, Math.PI * 2); g.fill();
+    } else if (type === 'mountain'){
+      g.beginPath();
+      g.moveTo(cx - w * 0.40, cy + h * 0.26);
+      g.lineTo(cx, cy - h * 0.34);
+      g.lineTo(cx + w * 0.40, cy + h * 0.26);
+      g.closePath(); g.fill();
+    } else if (type === 'town'){
+      g.fillRect(cx - w * 0.22, cy - h * 0.34, w * 0.44, h * 0.66);
+    } else {
+      g.fillRect(cx - w * 0.03, cy - h * 0.10, w * 0.06, h * 0.42);
+      for (var f = 0; f < 5; f++){
+        var a = -Math.PI / 2 + (f - 2) * 0.62;
+        g.beginPath();
+        g.ellipse(cx + Math.cos(a) * w * 0.17, cy - h * 0.12 + Math.sin(a) * h * 0.10,
+                  w * 0.17, h * 0.06, a, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  };
+}
+
+function buildRelief(){
+  RELIEF.car = reliefFromMask(72, 128, carMask, 2.1);
+}
+function sceneryRelief(type){
+  if (!RELIEF.scenery[type]) RELIEF.scenery[type] = reliefFromMask(64, 64, sceneryMask(type), 1.8);
+  return RELIEF.scenery[type];
+}
+
+// وين جاي الضو على هاذ النقطة (شعاع الطوموبيل + أقرب قنديل + ضو السماء)
+function lightBucket(x, y){
+  var lx = 0, ly = -0.45;
+  var dx = player.x - x, dy = player.y - y;
+  var d = Math.sqrt(dx * dx + dy * dy) + 1;
+  var beam = Math.max(0, 1 - d / (560 * scale));
+  lx += (dx / d) * beam * 1.7;
+  ly += (dy / d) * beam * 1.7;
+  var spacing = 240 * scale, base = G.scroll % spacing;
+  var k = Math.round((y - base) / spacing);
+  for (var j = k - 1; j <= k + 1; j++){
+    var ry = j * spacing + base;
+    var rx = roadX + roadW + 8 * scale;
+    var ddx = rx - x, ddy = ry - y;
+    var dd = Math.sqrt(ddx * ddx + ddy * ddy) + 1;
+    var wgt = Math.max(0, 1 - dd / (320 * scale));
+    lx += (ddx / dd) * wgt; ly += (ddy / dd) * wgt;
+    var ly2 = j * spacing + base + spacing * 0.5;
+    var ex = (roadX - 9 * scale) - x, ey = ly2 - y;
+    var ed = Math.sqrt(ex * ex + ey * ey) + 1;
+    var ew = Math.max(0, 1 - ed / (320 * scale));
+    lx += (ex / ed) * ew; ly += (ey / ed) * ew;
+  }
+  var ang = Math.atan2(ly, lx);
+  var b = Math.round(ang / (2 * Math.PI / LIGHT_N)) % LIGHT_N;
+  return b < 0 ? b + LIGHT_N : b;
+}
+
+function applyRelief(dirs, bx, by, bw, bh, bucket, withSpec){
+  var d = dirs[bucket];
+  if (!d) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.drawImage(d.shade, bx, by, bw, bh);
+  if (withSpec !== false){
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(d.spec, bx, by, bw, bh);
+  }
+  ctx.restore();
+}
+
 function drawCar(x, y, w, h, color, isPlayer, plate){
   ctx.save();
   ctx.translate(x, y);
@@ -535,6 +704,11 @@ function drawCar(x, y, w, h, color, isPlayer, plate){
   // سقف
   ctx.fillStyle = isPlayer ? 'rgba(255,255,255,.18)' : 'rgba(255,255,255,.12)';
   roundRect(-w/2 + 8*scale, -h/2 + h*0.34, w - 16*scale, h*0.28, 6*scale); ctx.fill();
+
+  // إضاءة الـ normal map: الضو يتحرك مع القناديل وشعاع الطوموبيل
+  if (RELIEF.car){
+    applyRelief(RELIEF.car, -w * 0.54, -h * 0.53, w * 1.08, h * 1.06, lightBucket(x, y));
+  }
 
   if (isPlayer){
     // أضواء أمامية
@@ -638,6 +812,7 @@ function genScenery(){
 
 function drawSceneryItem(it, x, y, pal){
   var sz = it.size * scale;
+  var bucket = lightBucket(x, y);
   ctx.save();
   ctx.translate(x, y);
   if (it.biome === 'desert'){
@@ -677,6 +852,11 @@ function drawSceneryItem(it, x, y, pal){
       ctx.fill();
     }
   }
+  // إضاءة الـ normal map على المناظر
+  var rel = sceneryRelief(it.biome);
+  if (rel){
+    applyRelief(rel, -26*sz, -24*sz, 52*sz, 48*sz, bucket, false);
+  }
   ctx.restore();
 }
 
@@ -699,6 +879,7 @@ function drawScenery(){
       var band = s < 0 ? roadX : (W - roadX - roadW);
       if (band < 12) continue;
       var x = s < 0 ? 3 + it.tone * (band - 6) : roadX + roadW + 3 + it.tone * (band - 6);
+      it.screenY = y;
       drawSceneryItem(it, x, y, pal);
     }
     ctx.restore();
@@ -972,6 +1153,7 @@ window.addEventListener('orientationchange', function(){ setTimeout(resize, 220)
 if (window.visualViewport){ window.visualViewport.addEventListener('resize', resize); }
 
 resize();
+buildRelief();
 newRun();
 elBest.textContent = G.best;
 requestAnimationFrame(loop);
