@@ -148,6 +148,7 @@
     <div class="pill"><span id="hBest">0</span><small>أحسن</small></div>
     <div class="pill"><span id="hScore">0</span><small>نقاط</small></div>
     <div class="pill hidden" id="timePill"><span id="hTime">0</span><small>ثانية</small></div>
+    <div class="pill hidden" id="rankPill"><span id="hRank">1</span><small>المركز</small></div>
   </div>
   <div id="hBiome" class="biome">الصحراء</div>
   <div id="heatLbl" class="hidden">🚓 مطاردة</div>
@@ -186,7 +187,7 @@
   <h1>طوموبيل <span>3D</span></h1>
   <p class="sub">الطريق الجزائري</p>
   <p class="tag">عالم إجرائي • normal maps • roughness • ambient occlusion • HDR sky • ظلال ناعمة • انعكاس الماء • subsurface • غبار • أشعة ضوء • motion blur • color grade</p>
-  <div class="row"><button id="startBtn">ابدا السياقة</button><button id="timeBtn" class="ghost">⏱ سباق الوقت</button></div>
+  <div class="row"><button id="startBtn">ابدا السياقة</button><button id="raceBtn" class="ghost">🏁 سباق</button><button id="timeBtn" class="ghost">⏱ الوقت</button></div>
   <p class="best">أحسن مسافة: <span id="bestMenu">0</span> متر</p>
 </div>
 
@@ -447,6 +448,10 @@ var G = {
   heat: 0,
   policeOn: false,
   chaseT: 0,
+  rank: 1,
+  raceLen: 2600,
+  shake: 0,
+  weather: 0,
   caught: false,
   ms: [],
   waterOn: true
@@ -1398,6 +1403,43 @@ function nearestCopDist(carZ, carX) {
   return best;
 }
 
+
+/* ---------- المتسابقين (سباق) ---------- */
+var rivals = [];
+var RIVAL_COLORS = [0xe63946, 0x2a9d8f, 0xf4a261, 0x457b9d];
+(function buildRivals() {
+  for (var i = 0; i < 3; i++) {
+    var c = makeCar(RIVAL_COLORS[i % RIVAL_COLORS.length], { detail: true });
+    c.group.visible = false;
+    scene.add(c.group);
+    rivals.push({ obj: c.group, dist: -10 - i * 8, speed: 0, lane: (i - 1) * 2.4, base: 44 + i * 2.5, ph: i * 1.7, finished: false });
+  }
+})();
+function resetRivals() {
+  for (var i = 0; i < rivals.length; i++) {
+    var r = rivals[i];
+    r.dist = -10 - i * 8; r.speed = 0; r.lane = (i - 1) * 2.4; r.finished = false;
+    r.obj.visible = false;
+  }
+}
+function updateRivals(dt, playerDist, raceOn) {
+  for (var i = 0; i < rivals.length; i++) {
+    var r = rivals[i];
+    if (!raceOn) { r.obj.visible = false; continue; }
+    r.obj.visible = true;
+    var t = performance.now() * 0.001 + r.ph;
+    var target = r.base + Math.sin(t * 0.5) * 4;
+    r.speed += (target - r.speed) * clamp(dt * 1.5, 0, 1);
+    r.dist += r.speed * dt;
+    r.lane = clamp(Math.sin(t * 0.37) * 2.3, -2.8, 2.8);
+    var z = r.dist;
+    r.obj.position.set(roadX(z) + r.lane, 0, z);
+    r.obj.rotation.y = Math.atan2(roadX(z + 2) - roadX(z - 2), 4);
+    var dz = z - playerDist;
+    r.obj.visible = dz > -60 && dz < 320;
+  }
+}
+
 /* ---------- تحيين العالم ---------- */
 var _v3 = new THREE.Vector3();
 
@@ -2082,9 +2124,55 @@ sndBtn.addEventListener('click', function (e) {
   updateAudio();
 });
 
+
+/* ---------- آثار العجلات + دخان + مطر ---------- */
+var skidMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0c, transparent: true, opacity: 0.55, depthWrite: false });
+var skidGeo = new THREE.PlaneGeometry(0.26, 1.2);
+var skids = [], skidIdx = 0, skidAcc = 0;
+for (var si = 0; si < 48; si++) {
+  var sm = new THREE.Mesh(skidGeo, skidMat);
+  sm.rotation.x = -Math.PI / 2;
+  sm.visible = false;
+  sm.renderOrder = 1;
+  scene.add(sm);
+  skids.push(sm);
+}
+function addSkid(x, z, yaw) {
+  var m = skids[skidIdx++ % skids.length];
+  m.position.set(x, 0.21, z);
+  m.rotation.set(-Math.PI / 2, 0, -yaw);
+  m.visible = true;
+}
+
+/* مطر */
+var rainGeo = new THREE.BufferGeometry();
+var RAIN_N = 900, rainPos = new Float32Array(RAIN_N * 3);
+for (var ri = 0; ri < RAIN_N; ri++) {
+  rainPos[ri * 3] = (Math.random() - 0.5) * 60;
+  rainPos[ri * 3 + 1] = Math.random() * 26;
+  rainPos[ri * 3 + 2] = (Math.random() - 0.5) * 70;
+}
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+var rainMat = new THREE.PointsMaterial({ color: 0xbcd4ff, size: 0.13, transparent: true, opacity: 0.55, depthWrite: false });
+var rain = new THREE.Points(rainGeo, rainMat);
+rain.visible = false;
+scene.add(rain);
+var rainVel = 26;
+function updateRain(dt) {
+  if (!rain.visible) return;
+  var pos = rain.geometry.attributes.position;
+  for (var i = 0; i < RAIN_N; i++) {
+    var y = pos.getY(i) - rainVel * dt;
+    if (y < 0) { y += 26; pos.setX(i, (Math.random() - 0.5) * 60); pos.setZ(i, (Math.random() - 0.5) * 70); }
+    pos.setY(i, y);
+  }
+  pos.needsUpdate = true;
+  rain.position.set(player.position.x, 0, player.position.z);
+}
+
 /* ---------- الحالة ---------- */
 function startRun(mode) {
-  if (mode !== 'time' && mode !== 'endless') mode = 'endless';
+  if (mode !== 'time' && mode !== 'endless' && mode !== 'race') mode = 'endless';
   G.mode = mode;
   G.state = 'play';
   G.dist = 0; G.speed = 8; G.lat = 0; G.steer = 0; G.steerInput = 0;
@@ -2093,10 +2181,11 @@ function startRun(mode) {
   G.nitro = 1; G.boosting = false; G.score = 0; G.ms = [];
   G.checkpoints = 0;
   G.timeLeft = mode === 'time' ? 75 : 0;
-  G.heat = 0; G.caught = false; G.policeOn = false; G.chaseT = 0;
+  G.heat = 0; G.caught = false; G.policeOn = false; G.chaseT = 0; G.rank = 1; G.shake = 0;
+  resetRivals();
   resetPolice(0);
-  document.getElementById('heatWrap').classList.remove('hidden');
-  document.getElementById('heatLbl').classList.remove('hidden');
+  document.getElementById('heatWrap').classList.toggle('hidden', mode === 'race');
+  document.getElementById('heatLbl').classList.toggle('hidden', mode === 'race');
   player.position.set(0, 0, 0);
   player.rotation.set(0, 0, 0);
   for (var i = 0; i < traffic.length; i++) {
@@ -2110,6 +2199,7 @@ function startRun(mode) {
   document.getElementById('hud').classList.remove('hidden');
   document.getElementById('brake').classList.remove('hidden');
   document.getElementById('timePill').classList.toggle('hidden', mode !== 'time');
+  document.getElementById('rankPill').classList.toggle('hidden', mode !== 'race');
   wheelEl.classList.remove('hidden');
   nitroEl.classList.remove('hidden');
   nitroEl.style.setProperty('--p', '1');
@@ -2124,6 +2214,7 @@ function crash(reason) {
   G.state = 'over';
   G.crashed = true;
   G.boosting = false;
+  G.shake = 1.4;
   var title = document.getElementById('overTitle');
   var sub = document.getElementById('overSub');
   if (reason === 'time') { title.textContent = 'انتهى الوقت ⏱'; sub.textContent = 'الوقت خلاص...'; }
@@ -2192,6 +2283,14 @@ function updateCamera(dt) {
   camera.rotateZ(-G.steer * 0.03);
   camera.fov = 66 + G.speed * 0.14 + (G.boosting ? 9 : 0);
   camera.updateProjectionMatrix();
+  // اهتزاز الكاميرا
+  G.shake = Math.max(0, G.shake - dt * 1.6);
+  var sh = G.shake * 0.35 + clamp((G.speed - 34) / 40, 0, 1) * 0.045;
+  if (sh > 0.001) {
+    camera.position.x += (Math.random() - 0.5) * sh;
+    camera.position.y += (Math.random() - 0.5) * sh * 0.7;
+    camera.rotation.z += (Math.random() - 0.5) * sh * 0.05;
+  }
 }
 
 /* ---------- تحديث اللعب ---------- */
@@ -2260,13 +2359,13 @@ function updatePlay(dt) {
   if (Math.abs(G.lat) > 11.5) crash('crash');
 
   // ---------- المطاردة ----------
-  if (!G.policeOn) {
+  if (!G.policeOn && G.mode !== 'race') {
     G.chaseT += dt;
     if (G.chaseT > 14 && G.dist > 500) { G.policeOn = true; toast('🚓 الشرطة جاية!'); }
   }
   updatePolice(dt, G.carZ, G.carX, G.lat, G.speed, G.policeOn);
   var nd = nearestCopDist(G.carZ, G.carX);
-  var close = G.policeOn ? clamp((24 - nd) / 24, 0, 1) : 0;
+  var close = (G.policeOn && G.mode !== 'race') ? clamp((24 - nd) / 24, 0, 1) : 0;
   G.heat = clamp(G.heat + dt * (close * 0.10 - (1 - close) * 0.09), 0, 1);
   if (close > 0.25) addScore(dt * 16 * close);
   // التصادم مع الشرطة
@@ -2278,14 +2377,55 @@ function updatePlay(dt) {
     if (pdz < 4.4 && pdx < 2.1 && pc.cd <= 0) {
       pc.cd = 1.6;
       G.heat = clamp(G.heat + 0.16, 0, 1);
-      G.speed *= 0.72;
+      G.speed *= 0.72; G.shake = 0.9;
       pc.z = G.carZ - 16;
       toast('💥 ضربة من الشرطة!');
     }
   }
   if (G.heat >= 1) { crash('caught'); return; }
 
+  // طقس: صافي / غيوم / مطر كل 1400 متر
+  var wIdx = Math.floor(G.dist / 1400) % 3;
+  if (G.weather !== wIdx) {
+    G.weather = wIdx;
+    rain.visible = wIdx === 2;
+    if (wIdx === 2) toast('🌧️ بدا المطر');
+    else if (wIdx === 1) toast('☁️ غيوم');
+  }
+
+  // آثار الفران + دخان
+  var brakingHard = G.brake && G.speed > 15;
+  var drifting = Math.abs(G.steer) > 0.55 && G.speed > 26;
+  if (brakingHard || drifting) {
+    skidAcc += dt;
+    if (skidAcc > 0.05) {
+      skidAcc = 0;
+      var yaw = Math.atan2(roadX(G.carZ + 2) - roadX(G.carZ - 2), 4);
+      addSkid(G.carX - 0.8, G.carZ - 1.4, yaw);
+      addSkid(G.carX + 0.8, G.carZ - 1.4, yaw);
+    }
+    dustMat.uniforms.color.value.setHex(0xd7d2cc);
+  } else {
+    dustMat.uniforms.color.value.setHex(0xd8b184);
+  }
+  if (drifting || brakingHard) {
+    for (var sd = 0; sd < 2; sd++) spawnDust(G.carX + (Math.random() - 0.5) * 2.0, 0.3, G.carZ - 1.8, 1.2);
+  }
+
+  // ---------- السباق ----------
+  updateRivals(dt, G.dist, G.mode === 'race');
+  if (G.mode === 'race') {
+    var ahead = 0;
+    for (var ri = 0; ri < rivals.length; ri++) {
+      if (rivals[ri].dist > G.dist) ahead++;
+      if (rivals[ri].dist >= G.raceLen && !rivals[ri].finished) rivals[ri].finished = true;
+    }
+    G.rank = ahead + 1;
+    if (G.dist >= G.raceLen) { finishRace(G.rank); return; }
+  }
+
   updateHUD();
+  updateRain(dt);
 
   // لهب النيترو
   var fl = G.boosting && G.state === 'play';
@@ -2298,6 +2438,28 @@ function updatePlay(dt) {
   }
   tickToast(dt);
   updateAudio();
+}
+
+function finishRace(rank) {
+  if (G.state !== 'play') return;
+  G.state = 'over';
+  var title = document.getElementById('overTitle');
+  var sub = document.getElementById('overSub');
+  if (rank === 1) { title.textContent = 'ربحت! 🏁'; sub.textContent = 'وصلت الأول — مبروك!'; }
+  else { title.textContent = 'المركز ' + rank + ' 🏁'; sub.textContent = 'وصلت، بصح ماشي الأول'; }
+  var bs = +(localStorage.getItem('tomobil3d_score') || 0);
+  if (G.score > bs) { try { localStorage.setItem('tomobil3d_score', String(Math.floor(G.score))); } catch (e) {} }
+  document.getElementById('overScore').textContent = Math.floor(G.dist) + ' م';
+  document.getElementById('overBest').textContent = G.best + ' م';
+  document.getElementById('overPts').textContent = Math.floor(G.score);
+  document.getElementById('over').classList.remove('hidden');
+  document.getElementById('hud').classList.add('hidden');
+  document.getElementById('brake').classList.add('hidden');
+  wheelEl.classList.add('hidden');
+  nitroEl.classList.add('hidden');
+  document.getElementById('heatWrap').classList.add('hidden');
+  document.getElementById('heatLbl').classList.add('hidden');
+  setNitroHold(false);
 }
 
 var lastHud = {};
@@ -2315,6 +2477,10 @@ function updateHUD() {
     nitroEl.style.setProperty('--p', G.nitro.toFixed(3));
     nitroEl.classList.toggle('empty', G.nitro < 0.15);
     lastHud.np = np;
+  }
+  if (G.mode === 'race' && lastHud.rank !== G.rank) {
+    document.getElementById('hRank').textContent = G.rank + '/4';
+    lastHud.rank = G.rank;
   }
   var hp = Math.round(G.heat * 100);
   if (lastHud.hp !== hp) {
@@ -2396,6 +2562,8 @@ function loop() {
 document.getElementById('startBtn').addEventListener('click', function () { startRun('endless'); });
 var timeBtnEl = document.getElementById('timeBtn');
 if (timeBtnEl) timeBtnEl.addEventListener('click', function () { startRun('time'); });
+var raceBtnEl = document.getElementById('raceBtn');
+if (raceBtnEl) raceBtnEl.addEventListener('click', function () { startRun('race'); });
 document.getElementById('againBtn').addEventListener('click', startRun);
 document.getElementById('menuBtn').addEventListener('click', toMenu);
 var brakeBtn = document.getElementById('brake');
