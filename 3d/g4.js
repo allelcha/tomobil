@@ -166,12 +166,14 @@ window.addEventListener('keydown', function (e) {
   if (e.key === 'ArrowLeft' || e.key === 'a') G.steerInput = 1;
   if (e.key === 'ArrowRight' || e.key === 'd') G.steerInput = -1;
   if (e.key === 'ArrowDown' || e.key === 's') G.brake = true;
+  if (e.key === 'ArrowUp' || e.key === 'w') { G.gas = true; document.getElementById('gas').classList.add('on'); }
   if (e.key === ' ' && G.state !== 'play') startRun('endless');
 });
 window.addEventListener('keyup', function (e) {
   keys[e.key] = false;
   if (['ArrowLeft', 'a', 'ArrowRight', 'd'].indexOf(e.key) >= 0) G.steerInput = 0;
   if (e.key === 'ArrowDown' || e.key === 's') G.brake = false;
+  if (e.key === 'ArrowUp' || e.key === 'w') { G.gas = false; document.getElementById('gas').classList.remove('on'); }
 });
 
 
@@ -374,6 +376,7 @@ function startRun(mode) {
   document.getElementById('over').classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
   document.getElementById('brake').classList.remove('hidden');
+  document.getElementById('gas').classList.remove('hidden');
   document.getElementById('timePill').classList.toggle('hidden', mode !== 'time');
   document.getElementById('rankPill').classList.toggle('hidden', mode !== 'race');
   finishGroup.visible = mode === 'race';
@@ -427,6 +430,7 @@ function crash(reason) {
   document.getElementById('over').classList.remove('hidden');
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('brake').classList.add('hidden');
+  document.getElementById('gas').classList.add('hidden');
   wheelEl.classList.add('hidden');
   nitroEl.classList.add('hidden');
   document.getElementById('heatWrap').classList.add('hidden');
@@ -440,6 +444,7 @@ function toMenu() {
   document.getElementById('menu').classList.remove('hidden');
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('brake').classList.add('hidden');
+  document.getElementById('gas').classList.add('hidden');
   wheelEl.classList.add('hidden');
   nitroEl.classList.add('hidden');
   setNitroHold(false);
@@ -492,13 +497,16 @@ var dustAcc = 0;
 function updatePlay(dt) {
   var boostOn = G.boosting && G.nitro > 0.02 && !G.brake;
   var maxSpeed = MAX_SPEED * (boostOn ? 1.55 : 1);
-  var targetSpeed = G.brake ? 12 : maxSpeed;
+  var gas = !!G.gas || !!G.autoGas;
+  var targetSpeed = G.brake ? 0 : (gas ? maxSpeed : 10);
   var offRoad = Math.abs(G.lat) > ROAD_HALF - 0.4;
 
   if (offRoad) targetSpeed *= 0.55;
   if (G.crashed) targetSpeed = 0;
 
-  var accel = G.speed < targetSpeed ? (boostOn ? 15.0 : 7.0) : -11.0;
+  var accel;
+  if (G.speed < targetSpeed) accel = boostOn ? 15.0 : (gas ? 9.4 : 2.2);
+  else accel = G.brake ? -26.0 : (gas ? -2.6 : -7.0);
   G.speed = clamp(G.speed + accel * dt, 0, maxSpeed);
   if (boostOn) { G.nitro = clamp(G.nitro - dt * 0.42, 0, 1); addScore(dt * 8); }
   else { G.nitro = clamp(G.nitro + dt * 0.055, 0, 1); if (G.boosting && G.nitro <= 0.02) G.boosting = false; }
@@ -651,6 +659,7 @@ function finishRace(rank) {
   document.getElementById('over').classList.remove('hidden');
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('brake').classList.add('hidden');
+  document.getElementById('gas').classList.add('hidden');
   wheelEl.classList.add('hidden');
   nitroEl.classList.add('hidden');
   document.getElementById('heatWrap').classList.add('hidden');
@@ -766,6 +775,13 @@ var brakeBtn = document.getElementById('brake');
 brakeBtn.addEventListener('pointerdown', function (e) { e.preventDefault(); G.brake = true; brakeBtn.classList.add('on'); });
 brakeBtn.addEventListener('pointerup', function (e) { e.preventDefault(); G.brake = false; brakeBtn.classList.remove('on'); });
 brakeBtn.addEventListener('pointercancel', function () { G.brake = false; brakeBtn.classList.remove('on'); });
+var gasBtn = document.getElementById('gas');
+function gasOn(e) { if (e) e.preventDefault(); G.gas = true; gasBtn.classList.add('on'); }
+function gasOff() { G.gas = false; gasBtn.classList.remove('on'); }
+gasBtn.addEventListener('pointerdown', gasOn);
+gasBtn.addEventListener('pointerup', function (e) { e.preventDefault(); gasOff(); });
+gasBtn.addEventListener('pointercancel', gasOff);
+gasBtn.addEventListener('pointerleave', gasOff);
 
 document.getElementById('bestMenu').textContent = G.best;
 
@@ -777,6 +793,7 @@ document.getElementById('bestMenu').textContent = G.best;
   if (/auto=1/.test(q)) {
 
     startRun();
+    G.autoGas = true;
     if (mDist) { G.carZ = +mDist[1]; G.dist = +mDist[1]; }
   }
   if (/close=1/.test(q)) G.debugClose = true;
@@ -811,8 +828,23 @@ document.getElementById('bestMenu').textContent = G.best;
   }
   window.__tomobil = {
     G: G, start: startRun, crash: crash, menu: toMenu,
-    stats: function () { return { fps: +fpsVal.toFixed(1), ms: +(1000 / fpsVal).toFixed(2), quality: G.quality, dist: Math.floor(G.dist), speed: Math.round(G.speed * 3.6) }; }
+    stats: function () { return { fps: +fpsVal.toFixed(1), ms: +(1000 / fpsVal).toFixed(2), quality: G.quality, dist: Math.floor(G.dist), speed: Math.round(G.speed * 3.6) }; },
+    models: function () {
+      var r = {};
+      for (var k in CAR_LIB.ready) if (Object.prototype.hasOwnProperty.call(CAR_LIB.ready, k)) {
+        var b = new THREE.Box3().setFromObject(CAR_LIB.ready[k]);
+        var sz = b.getSize(new THREE.Vector3());
+        r[k] = { len: +sz.z.toFixed(2), w: +sz.x.toFixed(2), h: +sz.y.toFixed(2) };
+      }
+      return { loaded: window.__modelsLoaded || 0, err: window.__modelsError || null, ready: r,
+        traffic: traffic.length, trafficReal: traffic.filter(function (t) { return !!t.obj.userData.real; }).length,
+        police: police.length, policeReal: police.filter(function (p) { return !!p.obj.userData.real; }).length,
+        rivals: rivals.length, rivalsReal: rivals.filter(function (r) { return !!r.obj.userData.real; }).length };
+    }
   };
+  if (/race=1/.test(q)) { startRun('race'); var rm = /dist=(\d+)/.exec(q); if (rm) { G.carZ = +rm[1]; G.dist = +rm[1]; } }
+  if (/heat=1/.test(q)) { G.heat = 1; G.policeOn = true; }
+  if (/probe=1/.test(q)) setTimeout(function () { var mm = window.__MB || {}; document.title = 'PROBE mb=' + Object.keys(mm).map(function(k){return k+':'+((mm[k]||'').length);}).join('|') + ' ' + JSON.stringify(window.__tomobil.models()); }, 9000);
 })();
 
 loop();
