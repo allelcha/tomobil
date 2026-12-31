@@ -61,7 +61,7 @@ function updateEnvironment() {
   var dayAmt = clamp(elev * 2.2 + 0.22, 0.08, 1.0);
   sun.intensity = (A.sunI * (1 - t) + B.sunI * t) * dayAmt;
   hemi.intensity = lerp(0.5, 0.3, night);
-  headLight.intensity = night * 3.2;
+  headLight.intensity = G.lightsOn ? night * 3.2 : 0;
   headLight.position.set(G.carX, 1.1, G.carZ + 2.2);
   headLight.target.position.set(G.carX + G.steer * 3, 0, G.carZ + 30);
   headLight.target.updateMatrixWorld();
@@ -86,7 +86,7 @@ function updateEnvironment() {
   // أشعة المصابيح
   moon.position.set(G.carX - 40, 50, G.carZ + 30);
   moon.intensity = night * 0.35;
-  var beamOpacity = night * 0.055;
+  var beamOpacity = G.lightsOn ? night * 0.055 : 0;
   for (var i = 0; i < headBeams.length; i++) headBeams[i].material.opacity = beamOpacity;
   for (var j = 0; j < playerWheels.length; j++) playerWheels[j].rotation.x += 0;
 }
@@ -167,6 +167,10 @@ window.addEventListener('keydown', function (e) {
   if (e.key === 'ArrowRight' || e.key === 'd') G.steerInput = -1;
   if (e.key === 'ArrowDown' || e.key === 's') G.brake = true;
   if (e.key === 'ArrowUp' || e.key === 'w') { G.gas = true; document.getElementById('gas').classList.add('on'); }
+  if (e.key === 'Shift') { G.handbrake = true; document.getElementById('handbrake').classList.add('on'); }
+  if (e.key === 'r' || e.key === 'R') { G.reverse = true; document.getElementById('reverse').classList.add('on'); }
+  if (e.key === 'l' || e.key === 'L') { G.lightsOn = !G.lightsOn; document.getElementById('lightsBtn').classList.toggle('on', G.lightsOn); }
+  if (e.key === 'h' || e.key === 'H') hornBlip();
   if (e.key === ' ' && G.state !== 'play') startRun('endless');
 });
 window.addEventListener('keyup', function (e) {
@@ -174,6 +178,8 @@ window.addEventListener('keyup', function (e) {
   if (['ArrowLeft', 'a', 'ArrowRight', 'd'].indexOf(e.key) >= 0) G.steerInput = 0;
   if (e.key === 'ArrowDown' || e.key === 's') G.brake = false;
   if (e.key === 'ArrowUp' || e.key === 'w') { G.gas = false; document.getElementById('gas').classList.remove('on'); }
+  if (e.key === 'Shift') { G.handbrake = false; document.getElementById('handbrake').classList.remove('on'); }
+  if (e.key === 'r' || e.key === 'R') { G.reverse = false; document.getElementById('reverse').classList.remove('on'); }
 });
 
 
@@ -377,6 +383,7 @@ function startRun(mode) {
   document.getElementById('hud').classList.remove('hidden');
   document.getElementById('brake').classList.remove('hidden');
   document.getElementById('gas').classList.remove('hidden');
+  ['handbrake','reverse','lightsBtn','hornBtn'].forEach(function(k){ document.getElementById(k).classList.remove('hidden'); });
   document.getElementById('timePill').classList.toggle('hidden', mode !== 'time');
   document.getElementById('rankPill').classList.toggle('hidden', mode !== 'race');
   finishGroup.visible = mode === 'race';
@@ -431,6 +438,7 @@ function crash(reason) {
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('brake').classList.add('hidden');
   document.getElementById('gas').classList.add('hidden');
+  ['handbrake','reverse','lightsBtn','hornBtn'].forEach(function(k){ document.getElementById(k).classList.add('hidden'); });
   wheelEl.classList.add('hidden');
   nitroEl.classList.add('hidden');
   document.getElementById('heatWrap').classList.add('hidden');
@@ -445,6 +453,7 @@ function toMenu() {
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('brake').classList.add('hidden');
   document.getElementById('gas').classList.add('hidden');
+  ['handbrake','reverse','lightsBtn','hornBtn'].forEach(function(k){ document.getElementById(k).classList.add('hidden'); });
   wheelEl.classList.add('hidden');
   nitroEl.classList.add('hidden');
   setNitroHold(false);
@@ -498,7 +507,10 @@ function updatePlay(dt) {
   var boostOn = G.boosting && G.nitro > 0.02 && !G.brake;
   var maxSpeed = MAX_SPEED * (boostOn ? 1.55 : 1);
   var gas = !!G.gas || !!G.autoGas;
-  var targetSpeed = G.brake ? 0 : (gas ? maxSpeed : 10);
+  var targetSpeed;
+  if (G.reverse) targetSpeed = (G.speed > 0.6 ? 0 : -9);
+  else if (G.brake) targetSpeed = 0;
+  else targetSpeed = gas ? maxSpeed : 10;
   var offRoad = Math.abs(G.lat) > ROAD_HALF - 0.4;
 
   if (offRoad) targetSpeed *= 0.55;
@@ -506,8 +518,9 @@ function updatePlay(dt) {
 
   var accel;
   if (G.speed < targetSpeed) accel = boostOn ? 15.0 : (gas ? 9.4 : 2.2);
-  else accel = G.brake ? -26.0 : (gas ? -2.6 : -7.0);
-  G.speed = clamp(G.speed + accel * dt, 0, maxSpeed);
+  else accel = G.brake ? -26.0 : (G.reverse ? -6.5 : (gas ? -2.6 : -7.0));
+  if (G.handbrake) accel -= 7.0;
+  G.speed = clamp(G.speed + accel * dt, -9, maxSpeed);
   if (boostOn) { G.nitro = clamp(G.nitro - dt * 0.42, 0, 1); addScore(dt * 8); }
   else { G.nitro = clamp(G.nitro + dt * 0.055, 0, 1); if (G.boosting && G.nitro <= 0.02) G.boosting = false; }
 
@@ -515,7 +528,8 @@ function updatePlay(dt) {
   var steerRate = 1.9 + (1 - G.speed / MAX_SPEED) * 1.4;
   G.steer += (G.steerInput - G.steer) * clamp(dt * steerRate * 6, 0, 1);
   if (!wheelDrag) wheelVisual(G.steer);
-  var lateral = G.steer * (7.5 + G.speed * 0.10) * dt;
+  var driftMul = (G.handbrake && G.speed > 8) ? 1.85 : 1;
+  var lateral = G.steer * (7.5 + G.speed * 0.10) * driftMul * dt;
   G.lat = clamp(G.lat + lateral, -13, 13);
 
   G.carZ += G.speed * dt;
@@ -533,7 +547,9 @@ function updatePlay(dt) {
   G.carX = roadX(G.carZ) + G.lat;
 
   player.position.set(G.carX, 0, G.carZ);
-  player.rotation.y = yaw;
+  var driftTarget = (G.handbrake && G.speed > 8) ? -G.steer * 0.45 : 0;
+  G.drift += (driftTarget - G.drift) * clamp(dt * 6, 0, 1);
+  player.rotation.y = yaw + G.drift;
   player.rotation.z = -G.steer * 0.045;
   // عجلات تدور
   var spin = G.speed * dt * 1.6;
@@ -660,6 +676,7 @@ function finishRace(rank) {
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('brake').classList.add('hidden');
   document.getElementById('gas').classList.add('hidden');
+  ['handbrake','reverse','lightsBtn','hornBtn'].forEach(function(k){ document.getElementById(k).classList.add('hidden'); });
   wheelEl.classList.add('hidden');
   nitroEl.classList.add('hidden');
   document.getElementById('heatWrap').classList.add('hidden');
@@ -782,6 +799,43 @@ gasBtn.addEventListener('pointerdown', gasOn);
 gasBtn.addEventListener('pointerup', function (e) { e.preventDefault(); gasOff(); });
 gasBtn.addEventListener('pointercancel', gasOff);
 gasBtn.addEventListener('pointerleave', gasOff);
+
+function hornBlip() {
+  if (!soundOn) return;
+  try {
+    if (!actx) initAudio();
+    if (!actx) return;
+    var t0 = actx.currentTime;
+    [415, 523].forEach(function (f) {
+      var o = actx.createOscillator(), gn = actx.createGain();
+      o.type = 'square'; o.frequency.setValueAtTime(f, t0);
+      gn.gain.setValueAtTime(0.0001, t0);
+      gn.gain.exponentialRampToValueAtTime(0.10, t0 + 0.02);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.42);
+      o.connect(gn); gn.connect(actx.destination); o.start(t0); o.stop(t0 + 0.45);
+    });
+  } catch (e) {}
+}
+var hbBtn = document.getElementById('handbrake');
+hbBtn.addEventListener('pointerdown', function (e) { e.preventDefault(); G.handbrake = true; hbBtn.classList.add('on'); });
+hbBtn.addEventListener('pointerup', function (e) { e.preventDefault(); G.handbrake = false; hbBtn.classList.remove('on'); });
+hbBtn.addEventListener('pointercancel', function () { G.handbrake = false; hbBtn.classList.remove('on'); });
+hbBtn.addEventListener('pointerleave', function () { G.handbrake = false; hbBtn.classList.remove('on'); });
+var revBtn = document.getElementById('reverse');
+revBtn.addEventListener('pointerdown', function (e) { e.preventDefault(); G.reverse = true; revBtn.classList.add('on'); });
+revBtn.addEventListener('pointerup', function (e) { e.preventDefault(); G.reverse = false; revBtn.classList.remove('on'); });
+revBtn.addEventListener('pointercancel', function () { G.reverse = false; revBtn.classList.remove('on'); });
+revBtn.addEventListener('pointerleave', function () { G.reverse = false; revBtn.classList.remove('on'); });
+var lightsBtn = document.getElementById('lightsBtn');
+lightsBtn.classList.add('on');
+lightsBtn.addEventListener('click', function (e) {
+  e.preventDefault(); G.lightsOn = !G.lightsOn;
+  lightsBtn.classList.toggle('on', G.lightsOn);
+});
+var hornBtn = document.getElementById('hornBtn');
+hornBtn.addEventListener('pointerdown', function (e) { e.preventDefault(); hornBlip(); hornBtn.classList.add('on'); });
+hornBtn.addEventListener('pointerup', function () { hornBtn.classList.remove('on'); });
+hornBtn.addEventListener('pointercancel', function () { hornBtn.classList.remove('on'); });
 
 document.getElementById('bestMenu').textContent = G.best;
 
