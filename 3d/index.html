@@ -1678,7 +1678,7 @@ var touchActive = false;
 var touchId = null;
 
 function setSteerFromX(x) {
-  G.steerInput = clamp((x - W / 2) / (W * 0.30), -1, 1);
+  G.steerInput = clamp((W / 2 - x) / (W * 0.30), -1, 1);
 }
 
 canvas.addEventListener('pointerdown', function (e) {
@@ -1703,7 +1703,7 @@ canvas.addEventListener('pointerleave', endTouch);
 /* ---------- المقود ---------- */
 var wheelEl = document.getElementById('wheel');
 var wheelDrag = false, wheelId = null, wheelStartX = 0;
-function wheelVisual(v) { wheelEl.style.transform = 'rotate(' + (v * 130).toFixed(1) + 'deg)'; }
+function wheelVisual(v) { wheelEl.style.transform = 'rotate(' + (-v * 130).toFixed(1) + 'deg)'; }
 wheelEl.addEventListener('pointerdown', function (e) {
   if (G.state !== 'play') return;
   wheelDrag = true; wheelId = e.pointerId; wheelStartX = e.clientX;
@@ -1713,7 +1713,7 @@ wheelEl.addEventListener('pointerdown', function (e) {
 });
 wheelEl.addEventListener('pointermove', function (e) {
   if (!wheelDrag || e.pointerId !== wheelId) return;
-  var v = clamp((e.clientX - wheelStartX) / 62, -1, 1);
+  var v = clamp((wheelStartX - e.clientX) / 62, -1, 1);
   G.steerInput = v; wheelVisual(v);
   e.preventDefault();
 });
@@ -1745,8 +1745,8 @@ if (landBtn) landBtn.addEventListener('click', goLandscape);
 var keys = {};
 window.addEventListener('keydown', function (e) {
   keys[e.key] = true;
-  if (e.key === 'ArrowLeft' || e.key === 'a') G.steerInput = -1;
-  if (e.key === 'ArrowRight' || e.key === 'd') G.steerInput = 1;
+  if (e.key === 'ArrowLeft' || e.key === 'a') G.steerInput = 1;
+  if (e.key === 'ArrowRight' || e.key === 'd') G.steerInput = -1;
   if (e.key === 'ArrowDown' || e.key === 's') G.brake = true;
   if (e.key === ' ' && G.state !== 'play') startRun();
 });
