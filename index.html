@@ -181,6 +181,7 @@ function resize(){
   cv.height = Math.max(1, Math.round(H * DPR));
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   layout();
+  buildBloom();
 }
 function layout(){
   scale = Math.max(0.78, Math.min(1.22, W / 390));
@@ -835,16 +836,20 @@ function hexA(hex, a){
 var PALETTES = [
   { name:'ليل بنفسجي', bg:['#1a0b2e','#150a26','#0d0619'], ground:'#241238', verge:'#2d1745',
     road:['#1c1129','#241733'], dash:'rgba(206,186,240,.42)', edgeL:'#a855f7', edgeR:'#22d3ee',
-    lamp:'#2f1b4d', glow:'rgba(255,226,160,.30)', far:'#4e3380', far2:'#6f4dab', accent:'#c084fc' },
+    lamp:'#2f1b4d', glow:'rgba(255,226,160,.30)', far:'#4e3380', far2:'#6f4dab', accent:'#c084fc',
+    skyTop:'#07030f', skyMid:'#3a1670', sun:'#e9d5ff' },
   { name:'غروب قرمزي', bg:['#2b0f2b','#1d0a24','#100618'], ground:'#2b1330', verge:'#3a1a3d',
     road:['#1f1024','#291530'], dash:'rgba(255,196,196,.42)', edgeL:'#f472b6', edgeR:'#fbbf24',
-    lamp:'#3a1b33', glow:'rgba(255,170,120,.32)', far:'#64295c', far2:'#8d3f78', accent:'#fb7185' },
+    lamp:'#3a1b33', glow:'rgba(255,170,120,.32)', far:'#64295c', far2:'#8d3f78', accent:'#fb7185',
+    skyTop:'#160418', skyMid:'#8a1f4a', sun:'#ffb36b' },
   { name:'فجر أزرق', bg:['#0d1b33','#0b1428','#070d1a'], ground:'#132038', verge:'#1b2c4a',
     road:['#111a2b','#16223a'], dash:'rgba(190,220,255,.40)', edgeL:'#38bdf8', edgeR:'#a3e635',
-    lamp:'#1b2a44', glow:'rgba(190,230,255,.26)', far:'#2b4c7d', far2:'#3d68a4', accent:'#7dd3fc' },
+    lamp:'#1b2a44', glow:'rgba(190,230,255,.26)', far:'#2b4c7d', far2:'#3d68a4', accent:'#7dd3fc',
+    skyTop:'#030b18', skyMid:'#1d4a7d', sun:'#bfe6ff' },
   { name:'صحراء الليل', bg:['#221206','#180d0a','#0d0708'], ground:'#2a1a12', verge:'#3a2417',
     road:['#1a1310','#221915'], dash:'rgba(255,225,180,.42)', edgeL:'#f59e0b', edgeR:'#fbbf24',
-    lamp:'#332014', glow:'rgba(255,200,120,.34)', far:'#58361e', far2:'#7d4c28', accent:'#fbbf24' }
+    lamp:'#332014', glow:'rgba(255,200,120,.34)', far:'#58361e', far2:'#7d4c28', accent:'#fbbf24',
+    skyTop:'#0d0603', skyMid:'#5a2a0e', sun:'#ffd479' }
 ];
 var BIOME_LABEL = { desert:'🌵 الصحراء', mountain:'⛰️ الجبال', town:'🏙️ المدينة', oasis:'🌴 الواحة' };
 
@@ -864,6 +869,7 @@ function newRun(){
   WORLD.items = [];
   WORLD.frontier = H + 140;
   WORLD.startBiome = biomeAt(0);
+  SKY.phase = Math.random() * Math.PI * 2;
   genScenery();
 }
 
@@ -967,6 +973,128 @@ function drawScenery(){
     }
     ctx.restore();
   }
+}
+
+/* ================= سما HDR + bloom ================= */
+var SKY = { phase: 0, x: 0.5 };
+var BLOOM = null, BLOOM_CTX = null;
+
+function buildBloom(){
+  var bw = Math.max(64, Math.round(W / 4));
+  var bh = Math.max(64, Math.round(H / 4));
+  BLOOM = document.createElement('canvas');
+  BLOOM.width = bw; BLOOM.height = bh;
+  BLOOM_CTX = BLOOM.getContext('2d');
+  BLOOM_CTX.setTransform(bw / W, 0, 0, bh / H, 0, 0);
+}
+
+function sunPos(){
+  var pal = WORLD.palette;
+  var x = W * (0.5 + 0.28 * Math.sin(SKY.phase + G.time * 0.035));
+  var y = H * (0.105 + 0.025 * Math.cos(SKY.phase * 1.7 + G.time * 0.02));
+  return { x: x, y: y };
+}
+
+// ضو الأجسام اللامعة، مرسوم في بافر صغير باش نعملو bloom رخيص
+function drawGlowLayer(g){
+  var pal = WORLD.palette;
+  g.clearRect(0, 0, W, H);
+  g.globalCompositeOperation = 'lighter';
+
+  // هالة الشمس/القمر
+  var sp = sunPos();
+  var halo = g.createRadialGradient(sp.x, sp.y, 2, sp.x, sp.y, 150 * scale);
+  halo.addColorStop(0, hexA(pal.sun, 0.75));
+  halo.addColorStop(0.3, hexA(pal.sun, 0.22));
+  halo.addColorStop(1, hexA(pal.sun, 0));
+  g.fillStyle = halo;
+  g.fillRect(sp.x - 160 * scale, sp.y - 160 * scale, 320 * scale, 320 * scale);
+
+  // قناديل الطريق
+  var spacing = 240 * scale, base = G.scroll % spacing;
+  for (var i = -1; i < H / spacing + 2; i++){
+    var y = i * spacing + base;
+    var gl = g.createRadialGradient(roadX + roadW + 8*scale, y, 1, roadX + roadW + 8*scale, y, 22*scale);
+    gl.addColorStop(0, hexA('#ffe9b8', 0.55));
+    gl.addColorStop(1, hexA('#ffe9b8', 0));
+    g.fillStyle = gl;
+    g.beginPath(); g.arc(roadX + roadW + 8*scale, y, 22*scale, 0, Math.PI*2); g.fill();
+    var y2 = y + spacing * 0.5;
+    var gl2 = g.createRadialGradient(roadX - 9*scale, y2, 1, roadX - 9*scale, y2, 22*scale);
+    gl2.addColorStop(0, hexA('#ffe9b8', 0.45));
+    gl2.addColorStop(1, hexA('#ffe9b8', 0));
+    g.fillStyle = gl2;
+    g.beginPath(); g.arc(roadX - 9*scale, y2, 22*scale, 0, Math.PI*2); g.fill();
+  }
+
+  // شعاع الطوموبيل
+  if (G.state === 'play' || G.state === 'over'){
+    var beam = g.createLinearGradient(0, player.y - player.h * 0.4, 0, player.y - 300 * scale);
+    beam.addColorStop(0, 'rgba(255,240,200,.45)');
+    beam.addColorStop(1, 'rgba(255,240,200,0)');
+    g.fillStyle = beam;
+    g.beginPath();
+    g.moveTo(player.x - player.w * 0.34, player.y - player.h * 0.45);
+    g.lineTo(player.x - 82 * scale, player.y - 300 * scale);
+    g.lineTo(player.x + 82 * scale, player.y - 300 * scale);
+    g.lineTo(player.x + player.w * 0.34, player.y - player.h * 0.45);
+    g.closePath(); g.fill();
+  }
+
+  // البيزان
+  for (var c = 0; c < G.coins.length; c++){
+    var co = G.coins[c];
+    var cg = g.createRadialGradient(co.x, co.y, 1, co.x, co.y, co.r * 2);
+    cg.addColorStop(0, co.kind === 'shield' ? 'rgba(94,231,214,.55)' : 'rgba(255,212,121,.55)');
+    cg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = cg;
+    g.beginPath(); g.arc(co.x, co.y, co.r * 2, 0, Math.PI*2); g.fill();
+  }
+  g.globalCompositeOperation = 'source-over';
+}
+
+// سما الليل/الغروب فوق آخر الطريق + نجوم
+function drawSky(){
+  var pal = WORLD.palette;
+  var horizon = H * 0.20;
+
+  var hz = ctx.createLinearGradient(0, 0, 0, horizon);
+  hz.addColorStop(0, hexA(pal.skyMid, 0.70));
+  hz.addColorStop(0.55, hexA(pal.skyMid, 0.30));
+  hz.addColorStop(1, hexA(pal.skyMid, 0));
+  ctx.fillStyle = hz;
+  ctx.fillRect(0, 0, W, horizon);
+
+  var sg = ctx.createLinearGradient(0, 0, 0, H * 0.10);
+  sg.addColorStop(0, hexA(pal.skyTop, 0.95));
+  sg.addColorStop(1, hexA(pal.skyTop, 0));
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, W, H * 0.16);
+
+  // نجوم
+  ctx.save();
+  for (var st = 0; st < 40; st++){
+    var sx = ((st * 137.5) % W);
+    var sy = ((st * 41.3) % (H * 0.085));
+    var tw = 0.35 + 0.65 * Math.abs(Math.sin(G.time * 1.6 + st * 1.7));
+    ctx.globalAlpha = tw * 0.6;
+    ctx.fillStyle = '#fff';
+    var r = st % 7 === 0 ? 1.6 : 1.0;
+    ctx.fillRect(sx, sy, r, r);
+  }
+  ctx.restore();
+
+  // الشمس / القمر
+  var sp = sunPos();
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  var disc = ctx.createRadialGradient(sp.x, sp.y, 1, sp.x, sp.y, 19 * scale);
+  disc.addColorStop(0, hexA(pal.sun, 0.95));
+  disc.addColorStop(0.5, hexA(pal.sun, 0.45));
+  disc.addColorStop(1, hexA(pal.sun, 0));
+  ctx.fillStyle = disc;
+  ctx.beginPath(); ctx.arc(sp.x, sp.y, 19 * scale, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
 }
 
 function drawRoad(){
@@ -1120,6 +1248,7 @@ function render(){
     ctx.translate((Math.random()-0.5)*G.shake, (Math.random()-0.5)*G.shake);
   }
   drawRoad();
+  drawSky();
 
   // ضوء الطوموبيل
   if (G.state === 'play' || G.state === 'over'){
@@ -1197,6 +1326,16 @@ function render(){
   if (G.flash > 0){
     ctx.fillStyle = 'rgba(255,60,90,' + (G.flash * 0.5) + ')';
     ctx.fillRect(0, 0, W, H);
+  }
+
+  // bloom: نضوّيو الأضواء بقوة ونعملو tone mapping خفيف
+  if (BLOOM && BLOOM_CTX){
+    drawGlowLayer(BLOOM_CTX);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.34;
+    ctx.drawImage(BLOOM, 0, 0, W, H);
+    ctx.restore();
   }
 
   // فينييت
