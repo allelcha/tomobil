@@ -791,80 +791,152 @@ function recycleChunks() {
    10-world.js : الكرهبة، البيئات الجزائرية، المناظر، المرور، الماء
    ============================================================ */
 
-/* ---------- كرهبة اللاعب ---------- */
-var player = new THREE.Group();
-var playerWheels = [];
-(function buildCar() {
+/* ---------- مولّد هيكل الكرهبة (loft حقيقي، ماشي علبة) ---------- */
+function loftBody(sections, segs) {
+  var P = segs || 16, verts = [], idx = [];
+  for (var s = 0; s < sections.length; s++) {
+    var sec = sections[s];
+    var cy = (sec.y0 + sec.y1) / 2, h = (sec.y1 - sec.y0) / 2;
+    for (var i = 0; i < P; i++) {
+      var t = (i / P) * Math.PI * 2;
+      var ct = Math.cos(t), st = Math.sin(t);
+      var px = (ct < 0 ? -1 : 1) * Math.pow(Math.abs(ct), 0.82) * sec.w;
+      var py = cy + (st < 0 ? -1 : 1) * Math.pow(Math.abs(st), 0.82) * h;
+      verts.push(px, py, sec.z);
+    }
+  }
+  for (var s2 = 0; s2 < sections.length - 1; s2++) {
+    for (var i2 = 0; i2 < P; i2++) {
+      var a = s2 * P + i2, b = s2 * P + (i2 + 1) % P;
+      var c = (s2 + 1) * P + i2, d = (s2 + 1) * P + (i2 + 1) % P;
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  var first = 0, last = (sections.length - 1) * P;
+  for (var i3 = 1; i3 < P - 1; i3++) {
+    idx.push(last, last + i3, last + i3 + 1);
+    idx.push(first, first + i3 + 1, first + i3);
+  }
+  var g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/* مقطع الهيكل: من الخلف (-z) للقدام (+z) */
+var SECT_BODY = [
+  { z: -2.16, w: 0.78, y0: 0.40, y1: 0.78 },
+  { z: -1.96, w: 0.88, y0: 0.33, y1: 0.90 },
+  { z: -1.55, w: 0.89, y0: 0.29, y1: 0.96 },
+  { z: -1.00, w: 0.93, y0: 0.28, y1: 0.99 },
+  { z: -0.20, w: 0.94, y0: 0.28, y1: 1.00 },
+  { z:  0.55, w: 0.93, y0: 0.28, y1: 0.98 },
+  { z:  1.25, w: 0.90, y0: 0.30, y1: 0.91 },
+  { z:  1.86, w: 0.86, y0: 0.35, y1: 0.82 },
+  { z:  2.16, w: 0.76, y0: 0.40, y1: 0.74 }
+];
+var SECT_GREEN = [
+  { z: -1.48, w: 0.54, y0: 0.95, y1: 1.01 },
+  { z: -1.16, w: 0.70, y0: 0.95, y1: 1.25 },
+  { z: -0.62, w: 0.75, y0: 0.95, y1: 1.38 },
+  { z:  0.10, w: 0.74, y0: 0.95, y1: 1.39 },
+  { z:  0.62, w: 0.65, y0: 0.95, y1: 1.19 },
+  { z:  0.96, w: 0.55, y0: 0.95, y1: 1.01 }
+];
+
+var GEO_CAR_BODY = loftBody(SECT_BODY, 18);
+var GEO_CAR_GREEN = loftBody(SECT_GREEN, 16);
+var GEO_CAR_ROOF = new THREE.BoxGeometry(1.16, 0.045, 1.02);
+var GEO_CAR_TIRE = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 20);
+GEO_CAR_TIRE.rotateZ(Math.PI / 2);
+var GEO_CAR_RIM = new THREE.CylinderGeometry(0.205, 0.205, 0.28, 12);
+GEO_CAR_RIM.rotateZ(Math.PI / 2);
+var GEO_CAR_HL = new THREE.SphereGeometry(1, 10, 7);
+var GEO_CAR_TAIL = new THREE.BoxGeometry(1, 1, 1);
+
+var MAT_CAR_GLASS = new THREE.MeshStandardMaterial({ color: 0x33506e, metalness: 0.30, roughness: 0.14, emissive: 0x0e1a28, emissiveIntensity: 1.3 });
+var MAT_CAR_RUBBER = new THREE.MeshStandardMaterial({ color: 0x0c0c0f, roughness: 0.96, metalness: 0.0 });
+var MAT_CAR_RIM = new THREE.MeshStandardMaterial({ color: 0xc3cad8, metalness: 0.92, roughness: 0.26 });
+var MAT_CAR_DARK = new THREE.MeshStandardMaterial({ color: 0x14111c, roughness: 0.7, metalness: 0.25 });
+var MAT_CAR_CHROME = new THREE.MeshStandardMaterial({ color: 0xd7dded, metalness: 0.95, roughness: 0.22 });
+
+function makeCar(paintHex, opts) {
+  opts = opts || {};
+  var g = new THREE.Group();
+  var ws = [];
   var paint = new THREE.MeshStandardMaterial({
-    color: 0x7b3ff2, metalness: 0.55, roughness: 0.22,
-    normalMap: TEX.paintNormal, normalScale: new THREE.Vector2(0.3, 0.3),
+    color: paintHex, metalness: 0.40, roughness: 0.34,
+    normalMap: TEX.paintNormal, normalScale: new THREE.Vector2(0.22, 0.22),
     roughnessMap: TEX.paintRough
   });
-  var glass = new THREE.MeshStandardMaterial({ color: 0x0a1424, metalness: 0.5, roughness: 0.05 });
-  var chrome = new THREE.MeshStandardMaterial({ color: 0xcfd6e6, metalness: 0.95, roughness: 0.28 });
-  var rubber = new THREE.MeshStandardMaterial({ color: 0x0d0d10, roughness: 0.95, metalness: 0.0 });
-  var dark = new THREE.MeshStandardMaterial({ color: 0x1a1622, roughness: 0.7, metalness: 0.2 });
+  var body = new THREE.Mesh(GEO_CAR_BODY, paint);
+  body.castShadow = true; body.receiveShadow = true; g.add(body);
 
-  // الهيكل
-  var body = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.46, 4.2), paint);
-  body.position.y = 0.66; body.castShadow = true; player.add(body);
+  var green = new THREE.Mesh(GEO_CAR_GREEN, MAT_CAR_GLASS);
+  green.castShadow = true; g.add(green);
 
-  // تنورة سفلية
-  var skirt = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.26, 4.05), dark);
-  skirt.position.y = 0.42; skirt.castShadow = true; player.add(skirt);
-
-  // كابينة + زجاج
-  var cabin = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.48, 1.95), glass);
-  cabin.position.set(0, 1.10, -0.12); cabin.castShadow = true; player.add(cabin);
-  var roof = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.1, 1.62), paint);
-  roof.position.set(0, 1.37, -0.16); roof.castShadow = true; player.add(roof);
-  // أعمدة الكابينة
-  [-0.78, 0.78].forEach(function (x) {
-    var p1 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.48, 1.95), paint);
-    p1.position.set(x, 1.10, -0.12); player.add(p1);
-  });
-
-  // كبوت وصندوق
-  var hood = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.12, 1.35), paint);
-  hood.position.set(0, 0.92, 1.35); hood.castShadow = true; player.add(hood);
-  var trunk = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.1, 0.95), paint);
-  trunk.position.set(0, 0.92, -1.6); trunk.castShadow = true; player.add(trunk);
-
-  // مصدّات
-  var bump1 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.22, 0.26), chrome);
-  bump1.position.set(0, 0.55, 2.12); player.add(bump1);
-  var bump2 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.22, 0.26), chrome);
-  bump2.position.set(0, 0.55, -2.12); player.add(bump2);
-
-  // أضواء
-  var headMat = new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xfff0c0, emissiveIntensity: 1.6, roughness: 0.2 });
-  var tailMat = new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xff2222, emissiveIntensity: 0.9, roughness: 0.35 });
-  [-0.58, 0.58].forEach(function (x) {
-    var hl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.08), headMat);
-    hl.position.set(x, 0.78, 2.11); player.add(hl);
-    var tl = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.14, 0.08), tailMat);
-    tl.position.set(x, 0.82, -2.11); player.add(tl);
-  });
+  var roof = new THREE.Mesh(GEO_CAR_ROOF, paint);
+  roof.position.set(0, 1.372, -0.30); roof.castShadow = true; g.add(roof);
 
   // عجلات
-  var wg = new THREE.CylinderGeometry(0.38, 0.38, 0.32, 16);
-  wg.rotateZ(Math.PI / 2);
-  var rimGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.34, 10);
-  rimGeo.rotateZ(Math.PI / 2);
-  var rimMat = new THREE.MeshStandardMaterial({ color: 0xb9c2d0, metalness: 0.9, roughness: 0.3 });
-  [[-0.94, 1.32], [0.94, 1.32], [-0.94, -1.32], [0.94, -1.32]].forEach(function (p) {
-    var w = new THREE.Mesh(wg, rubber);
-    w.position.set(p[0], 0.38, p[1]);
-    w.castShadow = true;
-    player.add(w); playerWheels.push(w);
-    var rim = new THREE.Mesh(rimGeo, rimMat);
-    rim.position.set(p[0], 0.38, p[1]);
-    player.add(rim); playerWheels.push(rim);
+  [[-0.87, 1.36], [0.87, 1.36], [-0.87, -1.34], [0.87, -1.34]].forEach(function (p) {
+    var w = new THREE.Mesh(GEO_CAR_TIRE, MAT_CAR_RUBBER);
+    w.position.set(p[0], 0.36, p[1]); w.castShadow = true;
+    g.add(w); ws.push(w);
+    var rim = new THREE.Mesh(GEO_CAR_RIM, MAT_CAR_RIM);
+    rim.position.set(p[0], 0.36, p[1]);
+    g.add(rim); ws.push(rim);
   });
 
-  player.position.set(0, 0, 0);
-  scene.add(player);
-})();
+  // أضواء أمامية
+  var headMat = new THREE.MeshStandardMaterial({ color: 0xfff8e0, emissive: 0xfff0c0, emissiveIntensity: opts.night ? 2.2 : 0.7, roughness: 0.15, metalness: 0.1 });
+  [-0.52, 0.52].forEach(function (x) {
+    var hl = new THREE.Mesh(GEO_CAR_HL, headMat);
+    hl.scale.set(0.26, 0.09, 0.10);
+    hl.position.set(x, 0.74, 2.03); g.add(hl);
+  });
+  // أضواء خلفية + شريط
+  var tailMat = new THREE.MeshStandardMaterial({ color: 0xff2a33, emissive: 0xff1f2a, emissiveIntensity: 1.1, roughness: 0.3 });
+  [-0.50, 0.50].forEach(function (x) {
+    var tl = new THREE.Mesh(GEO_CAR_TAIL, tailMat);
+    tl.scale.set(0.30, 0.11, 0.06);
+    tl.position.set(x, 0.79, -2.10); g.add(tl);
+  });
+  var bar = new THREE.Mesh(GEO_CAR_TAIL, tailMat);
+  bar.scale.set(0.52, 0.045, 0.05); bar.position.set(0, 0.79, -2.11); g.add(bar);
+
+  // شبك + مصدّات
+  var grille = new THREE.Mesh(GEO_CAR_TAIL, MAT_CAR_DARK);
+  grille.scale.set(0.80, 0.16, 0.06); grille.position.set(0, 0.56, 2.09); g.add(grille);
+  var lipF = new THREE.Mesh(GEO_CAR_TAIL, MAT_CAR_DARK);
+  lipF.scale.set(1.28, 0.10, 0.14); lipF.position.set(0, 0.40, 1.98); g.add(lipF);
+  var lipR = new THREE.Mesh(GEO_CAR_TAIL, MAT_CAR_DARK);
+  lipR.scale.set(1.22, 0.10, 0.14); lipR.position.set(0, 0.40, -2.02); g.add(lipR);
+
+  if (opts.detail) {
+    // مرايا + سبويلر + عادم
+    [-1.02, 1.02].forEach(function (x) {
+      var m = new THREE.Mesh(GEO_CAR_TAIL, MAT_CAR_DARK);
+      m.scale.set(0.16, 0.07, 0.10); m.position.set(x, 1.00, 0.62); g.add(m);
+    });
+    var sp = new THREE.Mesh(GEO_CAR_TAIL, MAT_CAR_DARK);
+    sp.scale.set(1.30, 0.05, 0.22); sp.position.set(0, 1.02, -1.92); g.add(sp);
+    var ex = new THREE.Mesh(GEO_CAR_TAIL, MAT_CAR_CHROME);
+    ex.scale.set(0.16, 0.09, 0.10); ex.position.set(0.44, 0.33, -2.14); g.add(ex);
+  }
+  return { group: g, wheels: ws, paint: paint, head: headMat };
+}
+
+/* ---------- كرهبة اللاعب ---------- */
+var player = new THREE.Group();
+var _pc = makeCar(0x7b3ff2, { detail: true, night: true });
+var playerWheels = _pc.wheels;
+var playerPaint = _pc.paint;
+var playerHeadMat = _pc.head;
+player.add(_pc.group);
+player.position.set(0, 0, 0);
+scene.add(player);
 
 /* ---------- البيئات ---------- */
 var BIOMES = [
@@ -1165,25 +1237,7 @@ var lamps = new Pool(12, 52, makeLamp);
 /* ---------- المرور ---------- */
 var TRAFFIC_COLORS = [0xe8e8ea, 0x1f6fb2, 0xc1121f, 0x2a9d8f, 0xe9a44c, 0x8a8f98];
 function makeTrafficCar(color) {
-  var g = new THREE.Group();
-  var body = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.72, 4.0),
-    new THREE.MeshStandardMaterial({
-      color: color, metalness: 0.6, roughness: 0.3,
-      normalMap: TEX.paintNormal, normalScale: new THREE.Vector2(0.3, 0.3), roughnessMap: TEX.paintRough
-    }));
-  body.position.y = 0.72; body.castShadow = true; body.receiveShadow = true; g.add(body);
-  var cab = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.6, 1.9),
-    new THREE.MeshStandardMaterial({ color: 0x0b1020, metalness: 0.3, roughness: 0.08 }));
-  cab.position.set(0, 1.32, -0.1); cab.castShadow = true; g.add(cab);
-  var tire = new THREE.MeshStandardMaterial({ color: 0x0d0d10, roughness: 0.95 });
-  [[-0.88, 1.2], [0.88, 1.2], [-0.88, -1.2], [0.88, -1.2]].forEach(function (p) {
-    var w = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.5, 0.5), tire);
-    w.position.set(p[0], 0.4, p[1]); g.add(w);
-  });
-  var tail = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.16, 0.08),
-    new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff2222, emissiveIntensity: 0.9 }));
-  tail.position.set(0, 0.85, -2.02); g.add(tail);
-  return g;
+  return makeCar(color, { detail: false }).group;
 }
 var traffic = [];
 for (var ti = 0; ti < 7; ti++) {
@@ -1815,9 +1869,16 @@ function updateCamera(dt) {
 
   var back = 9.4 + G.speed * 0.05;
   var height = 4.1 + G.speed * 0.008;
+  if (G.debugClose) { back = 4.6; height = 1.75; }
+  if (G.debugOrbit) {
+    camera.position.set(player.position.x + 4.4, 2.15, player.position.z - 5.2);
+    camera.lookAt(player.position.x, 0.75, player.position.z);
+    camera.fov = 42; camera.updateProjectionMatrix();
+    return;
+  }
   camPos.copy(player.position)
     .addScaledVector(_fwd, -back)
-    .addScaledVector(_right, -G.steer * 1.1);
+    .addScaledVector(_right, -G.steer * 1.1 + (G.debugClose ? 1.9 : 0));
   camPos.y = height;
   camera.position.copy(camPos);
 
@@ -1977,6 +2038,8 @@ document.getElementById('bestMenu').textContent = G.best;
     startRun();
     if (mDist) { G.carZ = +mDist[1]; G.dist = +mDist[1]; }
   }
+  if (/close=1/.test(q)) G.debugClose = true;
+  if (/orbit=1/.test(q)) G.debugOrbit = true;
   var hide = /hide=([a-z,]+)/.exec(q);
   if (hide) {
     hide[1].split(',').forEach(function (k) {
