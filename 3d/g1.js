@@ -11,6 +11,8 @@ var G = {
   steer: 0,
   steerInput: 0,
   brake: false,
+  gas: false,
+  autoGas: false,
   biome: 0,
   biomeName: 'الصحراء',
   time: 0,
