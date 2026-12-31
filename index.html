@@ -501,6 +501,7 @@ function roundRect(x, y, w, h, r){
 
 /* ================= إضاءة بالـ normal maps ================= */
 var LIGHT_N = 8;
+var AO_ON = location.search.indexOf('ao=0') < 0;
 var RELIEF = { car: null, scenery: {} };
 
 function rrect(g, x, y, w, h, r){
@@ -546,6 +547,32 @@ function reliefFromMask(w, h, maskFn, strength, roughSrc){
       hf[i] = a * (0.12 + 0.88 * Math.sqrt(dome));
     }
   }
+  // Ambient occlusion: كل نقطة أطيح من محيطها = شق = تظلّل
+  var rad = 3, bw = rad * 2 + 1;
+  var blurH = new Float32Array(w * h), blurV = new Float32Array(w * h);
+  for (y = 0; y < h; y++){
+    var acc = 0, cnt = 0;
+    for (x = 0; x < w; x++){
+      acc += hf[y * w + x]; cnt++;
+      if (x >= bw){ acc -= hf[y * w + x - bw]; cnt--; }
+      blurH[y * w + x] = acc / cnt;
+    }
+  }
+  for (x = 0; x < w; x++){
+    var acc2 = 0, cnt2 = 0;
+    for (y = 0; y < h; y++){
+      acc2 += blurH[y * w + x]; cnt2++;
+      if (y >= bw){ acc2 -= blurH[(y - bw) * w + x]; cnt2--; }
+      blurV[y * w + x] = acc2 / cnt2;
+    }
+  }
+  var aoMap = new Float32Array(w * h);
+  for (i = 0; i < w * h; i++){
+    if (!AO_ON) { aoMap[i] = 0; continue; }
+    var cav = blurV[i] - hf[i];
+    aoMap[i] = cav > 0 ? Math.min(1, cav * 2.9) : 0;
+  }
+
   var nX = new Float32Array(w * h), nY = new Float32Array(w * h), nZ = new Float32Array(w * h);
   for (y = 0; y < h; y++){
     for (x = 0; x < w; x++){
@@ -578,8 +605,7 @@ function reliefFromMask(w, h, maskFn, strength, roughSrc){
         var ndl = nX[i] * Lx + nY[i] * Ly + nZ[i] * Lz;
         if (ndl < 0) ndl = 0;
         var dark = 1 - ndl;
-        var crease = Math.max(0, 1 - hf[i] * 1.5) * 0.30;
-        var al = Math.min(0.86, dark * 0.62 + crease) * (A / 255);
+        var al = Math.min(0.9, dark * 0.52 + aoMap[i] * 0.42) * (A / 255);
         sd[i*4] = 0; sd[i*4+1] = 0; sd[i*4+2] = 0; sd[i*4+3] = Math.round(al * 255);
         var rough = roughData ? (roughData[i*4] / 255) : (typeof roughSrc === 'number' ? roughSrc : 0.8);
         if (rough < 0) rough = 0; if (rough > 1) rough = 1;
@@ -596,6 +622,20 @@ function reliefFromMask(w, h, maskFn, strength, roughSrc){
     dirs.push({ shade: shade, spec: spec });
   }
   return dirs;
+}
+
+var SHADOW = null;
+function buildShadow(){
+  var c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  var g = c.getContext('2d');
+  var rg = g.createRadialGradient(32, 32, 1, 32, 32, 31);
+  rg.addColorStop(0, 'rgba(0,0,0,.95)');
+  rg.addColorStop(0.42, 'rgba(0,0,0,.55)');
+  rg.addColorStop(0.75, 'rgba(0,0,0,.18)');
+  rg.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = rg;
+  g.fillRect(0, 0, 64, 64);
+  SHADOW = AO_ON ? c : null;
 }
 
 function carMask(g, w, h){
@@ -701,11 +741,19 @@ function drawCar(x, y, w, h, color, isPlayer, plate){
   ctx.save();
   ctx.translate(x, y);
 
-  // ظل
-  ctx.globalAlpha = 0.35;
-  ctx.fillStyle = '#000';
-  roundRect(-w/2 + 3, -h/2 + 6, w, h, 12*scale); ctx.fill();
-  ctx.globalAlpha = 1;
+  // ظل التلامس (ambient occlusion تحت الكرهبة)
+  if (SHADOW){
+    ctx.globalAlpha = 0.85;
+    ctx.drawImage(SHADOW, -w * 0.78, -h * 0.30, w * 1.56, h * 1.26);
+    ctx.globalAlpha = 0.62;
+    ctx.drawImage(SHADOW, -w * 0.50, -h * 0.18, w * 1.00, h * 0.95);
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = '#000';
+    roundRect(-w/2 + 3, -h/2 + 6, w, h, 12*scale); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
 
   // عجلات
   ctx.fillStyle = '#0a0611';
@@ -844,6 +892,12 @@ function drawSceneryItem(it, x, y, pal){
   var bucket = lightBucket(x, y);
   ctx.save();
   ctx.translate(x, y);
+  // ظل أرضي (AO) باش الحاجة تلسق في الأرض
+  if (SHADOW){
+    ctx.globalAlpha = it.biome === 'town' ? 0.42 : 0.34;
+    ctx.drawImage(SHADOW, -30 * sz, 0, 60 * sz, 26 * sz);
+    ctx.globalAlpha = 1;
+  }
   if (it.biome === 'desert'){
     ctx.fillStyle = pal.far;
     ctx.beginPath(); ctx.ellipse(0, 0, 26*sz, 13*sz, 0, 0, Math.PI*2); ctx.fill();
@@ -1182,6 +1236,7 @@ window.addEventListener('orientationchange', function(){ setTimeout(resize, 220)
 if (window.visualViewport){ window.visualViewport.addEventListener('resize', resize); }
 
 resize();
+buildShadow();
 buildRelief();
 newRun();
 elBest.textContent = G.best;
