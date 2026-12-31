@@ -12,7 +12,8 @@
   function ls(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function ss(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
-  var coins = +(ls(KEY_COINS, '0')) || 0;
+  var coins = +(ls(KEY_COINS, '0'));
+  if (!isFinite(coins) || coins < 0) coins = 0;
   var selected = ls(KEY_SEL, 'sport');
   var own = (function () {
     try {
@@ -61,6 +62,7 @@
 
   function render() {
     var wm = document.getElementById('walletMenu'), ws = document.getElementById('walletShop');
+    if (!isFinite(coins)) coins = 0;
     if (wm) wm.textContent = coins;
     if (ws) ws.textContent = coins;
     var g = document.getElementById('shopGrid');
@@ -95,7 +97,8 @@
   }
 
   function buy(key, price) {
-    if (coins < price || own.indexOf(key) >= 0) return;
+    for (var ci = 0; ci < CARS.length; ci++) if (CARS[ci].key === key) price = CARS[ci].price;
+    if (!isFinite(price) || coins < price || own.indexOf(key) >= 0) return;
     coins -= price;
     own.push(key);
     ss(KEY_COINS, String(coins));
