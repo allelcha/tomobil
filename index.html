@@ -628,13 +628,15 @@ function sceneryRelief(type){
 }
 
 // وين جاي الضو على هاذ النقطة (شعاع الطوموبيل + أقرب قنديل + ضو السماء)
-function lightBucket(x, y){
+function lightBucket(x, y, noBeam){
   var lx = 0, ly = -0.45;
-  var dx = player.x - x, dy = player.y - y;
-  var d = Math.sqrt(dx * dx + dy * dy) + 1;
-  var beam = Math.max(0, 1 - d / (560 * scale));
-  lx += (dx / d) * beam * 1.7;
-  ly += (dy / d) * beam * 1.7;
+  if (!noBeam){
+    var dx = player.x - x, dy = player.y - y;
+    var d = Math.sqrt(dx * dx + dy * dy) + 1;
+    var beam = Math.max(0, 1 - d / (560 * scale));
+    lx += (dx / d) * beam * 1.7;
+    ly += (dy / d) * beam * 1.7;
+  }
   var spacing = 240 * scale, base = G.scroll % spacing;
   var k = Math.round((y - base) / spacing);
   for (var j = k - 1; j <= k + 1; j++){
@@ -707,7 +709,7 @@ function drawCar(x, y, w, h, color, isPlayer, plate){
 
   // إضاءة الـ normal map: الضو يتحرك مع القناديل وشعاع الطوموبيل
   if (RELIEF.car){
-    applyRelief(RELIEF.car, -w * 0.54, -h * 0.53, w * 1.08, h * 1.06, lightBucket(x, y));
+    applyRelief(RELIEF.car, -w * 0.54, -h * 0.53, w * 1.08, h * 1.06, lightBucket(x, y, isPlayer));
   }
 
   if (isPlayer){
