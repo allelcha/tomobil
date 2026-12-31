@@ -445,6 +445,8 @@ var G = {
   timeLeft: 0,
   checkpoints: 0,
   heat: 0,
+  policeOn: false,
+  chaseT: 0,
   caught: false,
   ms: [],
   waterOn: true
@@ -1359,7 +1361,7 @@ function updatePolice(dt, carZ, carX, playerLat, playerSpeed, heatOn) {
     var p = police[i];
     // يظهرو غير كي تطلع الشدّة
     if (!p.active) {
-      if (heatOn) { p.active = true; p.obj.visible = true; p.z = carZ - 12 - i * 10; }
+      if (heatOn) { p.active = true; p.obj.visible = true; p.z = carZ - 58 - i * 15; p.lane = (i - 1) * 2.2; }
       else continue;
     }
     // كل واحد عندو بلاصة: واحد قدام، واحد جنب، واحد ورا
@@ -2091,7 +2093,7 @@ function startRun(mode) {
   G.nitro = 1; G.boosting = false; G.score = 0; G.ms = [];
   G.checkpoints = 0;
   G.timeLeft = mode === 'time' ? 75 : 0;
-  G.heat = 0.15; G.caught = false;
+  G.heat = 0; G.caught = false; G.policeOn = false; G.chaseT = 0;
   resetPolice(0);
   document.getElementById('heatWrap').classList.remove('hidden');
   document.getElementById('heatLbl').classList.remove('hidden');
@@ -2258,10 +2260,14 @@ function updatePlay(dt) {
   if (Math.abs(G.lat) > 11.5) crash('crash');
 
   // ---------- المطاردة ----------
-  updatePolice(dt, G.carZ, G.carX, G.lat, G.speed, true);
+  if (!G.policeOn) {
+    G.chaseT += dt;
+    if (G.chaseT > 14 && G.dist > 500) { G.policeOn = true; toast('🚓 الشرطة جاية!'); }
+  }
+  updatePolice(dt, G.carZ, G.carX, G.lat, G.speed, G.policeOn);
   var nd = nearestCopDist(G.carZ, G.carX);
-  var close = clamp((32 - nd) / 32, 0, 1);
-  G.heat = clamp(G.heat + dt * (close * 0.085 - (1 - close) * 0.055), 0, 1);
+  var close = G.policeOn ? clamp((24 - nd) / 24, 0, 1) : 0;
+  G.heat = clamp(G.heat + dt * (close * 0.10 - (1 - close) * 0.09), 0, 1);
   if (close > 0.25) addScore(dt * 16 * close);
   // التصادم مع الشرطة
   for (var pi = 0; pi < police.length; pi++) {
