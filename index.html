@@ -30,6 +30,12 @@
   #mute{pointer-events:auto;width:42px;height:42px;border-radius:14px;border:1px solid rgba(168,85,247,.45);
     background:rgba(28,14,48,.72);color:#fff;font-size:18px;line-height:1;cursor:pointer;
     backdrop-filter:blur(6px)}
+  #toast{position:absolute;top:calc(env(safe-area-inset-top) + 64px);left:50%;
+    transform:translateX(-50%) translateY(-8px);background:rgba(24,12,42,.88);
+    border:1px solid rgba(168,85,247,.5);color:#e9d5ff;font-size:13px;padding:8px 16px;
+    border-radius:999px;opacity:0;transition:opacity .3s,transform .3s;pointer-events:none;
+    white-space:nowrap;z-index:5;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+  #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
   #shieldBadge{position:absolute;top:calc(env(safe-area-inset-top) + 74px);left:50%;transform:translateX(-50%);
     background:rgba(94,231,214,.15);border:1px solid #5ee7d6;color:#a9fff3;font-size:12px;
     padding:4px 12px;border-radius:999px;opacity:0;transition:opacity .25s;pointer-events:none}
@@ -80,6 +86,7 @@
     <div class="spacer"></div>
     <button id="mute" aria-label="الصوت">🔊</button>
   </div>
+  <div id="toast"></div>
   <div id="shieldBadge">🛡 الحماية مفعّلة</div>
 
   <div class="screen" id="startScreen">
@@ -88,7 +95,8 @@
     <div class="sub">سباق الطريق الوطني 🛣️</div>
     <div class="tag">اسحب صبعك يمين ويسار باش تسوق<br>
       فوت <b>الكراهب</b> · اجمع <b>البيزان</b> 💰<br>
-      وخلي بالك من <b>🛡 الحماية</b> — تنقذك من حادث واحد</div>
+      وخلي بالك من <b>🛡 الحماية</b> — تنقذك من حادث واحد<br>
+      <b>كل سباق عالم جديد</b> 🌍 صحرة، جبال، مدينة ولا واحة</div>
     <button class="btn" id="playBtn">ابدا اللعب</button>
     <div class="hint">السرعة تزيد كل ما تمشي · بلا تحميل، بلا انترنت من بعد</div>
   </div>
@@ -125,6 +133,15 @@ var elFinal = document.getElementById('finalScore');
 var elRecord = document.getElementById('recordLine');
 var elOverTitle = document.getElementById('overTitle');
 var muteBtn = document.getElementById('mute');
+
+var toastEl = document.getElementById('toast');
+var toastTimer = null;
+function showToast(t){
+  toastEl.textContent = t;
+  toastEl.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ toastEl.classList.remove('on'); }, 2400);
+}
 
 var BEST_KEY = 'tomobil_best_v1';
 var MUTE_KEY = 'tomobil_mute_v1';
@@ -167,7 +184,7 @@ function resize(){
 }
 function layout(){
   scale = Math.max(0.78, Math.min(1.22, W / 390));
-  roadW = Math.min(W * 0.88, 440);
+  roadW = Math.min(W * 0.72, 350);
   roadX = (W - roadW) / 2;
   laneW = roadW / 3;
   lanes = [0,1,2].map(function(i){ return roadX + laneW * (i + 0.5); });
@@ -270,6 +287,7 @@ function keyboardSteer(dt){
 
 /* ================= منطق اللعبة ================= */
 function reset(){
+  newRun();
   G.dist = 0; G.score = 0; G.speed = 250; G.scroll = 0; G.coinsEarned = 0;
   G.spawnT = 0.9; G.coinT = 1.6; G.shieldT = 15;
   G.shield = false; G.shake = 0; G.flash = 0;
@@ -277,6 +295,7 @@ function reset(){
   player.x = W / 2; player.targetX = W / 2; player.alive = true;
   elShield.classList.remove('on');
   syncHud();
+  showToast(BIOME_LABEL[WORLD.startBiome] + ' · ' + WORLD.palette.name);
 }
 function start(){
   reset();
@@ -356,6 +375,7 @@ function burst(x, y, color, n){
 }
 
 function update(dt){
+  genScenery();
   if (G.paused) return;
   // الديكور دايما يتحرك
   if (G.state === 'play'){
@@ -537,86 +557,235 @@ function drawCar(x, y, w, h, color, isPlayer, plate){
   ctx.restore();
 }
 
+/* ================= العالم المولّد (procedural) ================= */
+function hash01(a, b, c){
+  var x = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453;
+  return x - Math.floor(x);
+}
+function noise1(seed, x, oct){
+  var sum = 0, amp = 1, f = 1, norm = 0, o;
+  for (o = 0; o < (oct || 3); o++){
+    var xx = x * f, xi = Math.floor(xx), xf = xx - xi;
+    var v0 = hash01(seed + o * 19, xi, 1) * 2 - 1;
+    var v1 = hash01(seed + o * 19, xi + 1, 1) * 2 - 1;
+    var t = xf * xf * (3 - 2 * xf);
+    sum += (v0 + (v1 - v0) * t) * amp;
+    norm += amp; amp *= 0.5; f *= 2;
+  }
+  return sum / norm;
+}
+function hexA(hex, a){
+  var h = hex.replace('#', '');
+  if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+  var n = parseInt(h, 16);
+  return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+}
+
+var PALETTES = [
+  { name:'ليل بنفسجي', bg:['#1a0b2e','#150a26','#0d0619'], ground:'#241238', verge:'#2d1745',
+    road:['#1c1129','#241733'], dash:'rgba(206,186,240,.42)', edgeL:'#a855f7', edgeR:'#22d3ee',
+    lamp:'#2f1b4d', glow:'rgba(255,226,160,.30)', far:'#4e3380', far2:'#6f4dab', accent:'#c084fc' },
+  { name:'غروب قرمزي', bg:['#2b0f2b','#1d0a24','#100618'], ground:'#2b1330', verge:'#3a1a3d',
+    road:['#1f1024','#291530'], dash:'rgba(255,196,196,.42)', edgeL:'#f472b6', edgeR:'#fbbf24',
+    lamp:'#3a1b33', glow:'rgba(255,170,120,.32)', far:'#64295c', far2:'#8d3f78', accent:'#fb7185' },
+  { name:'فجر أزرق', bg:['#0d1b33','#0b1428','#070d1a'], ground:'#132038', verge:'#1b2c4a',
+    road:['#111a2b','#16223a'], dash:'rgba(190,220,255,.40)', edgeL:'#38bdf8', edgeR:'#a3e635',
+    lamp:'#1b2a44', glow:'rgba(190,230,255,.26)', far:'#2b4c7d', far2:'#3d68a4', accent:'#7dd3fc' },
+  { name:'صحراء الليل', bg:['#221206','#180d0a','#0d0708'], ground:'#2a1a12', verge:'#3a2417',
+    road:['#1a1310','#221915'], dash:'rgba(255,225,180,.42)', edgeL:'#f59e0b', edgeR:'#fbbf24',
+    lamp:'#332014', glow:'rgba(255,200,120,.34)', far:'#58361e', far2:'#7d4c28', accent:'#fbbf24' }
+];
+var BIOME_LABEL = { desert:'🌵 الصحراء', mountain:'⛰️ الجبال', town:'🏙️ المدينة', oasis:'🌴 الواحة' };
+
+var WORLD = { seed: 0, items: [], frontier: 0, palette: PALETTES[0], startBiome: 'desert' };
+
+function biomeAt(wy){
+  var v = noise1(WORLD.seed + 3, wy / 2400, 2);
+  if (v < -0.34) return 'desert';
+  if (v < 0.02) return 'mountain';
+  if (v < 0.38) return 'town';
+  return 'oasis';
+}
+
+function newRun(){
+  WORLD.seed = Math.floor(Math.random() * 99999) + 1;
+  WORLD.palette = PALETTES[WORLD.seed % PALETTES.length];
+  WORLD.items = [];
+  WORLD.frontier = H + 140;
+  WORLD.startBiome = biomeAt(0);
+  genScenery();
+}
+
+function genScenery(){
+  var guard = 0;
+  var target = -H - G.scroll - 800;
+  while (WORLD.frontier > target && guard++ < 80){
+    var wy = WORLD.frontier;
+    for (var side = -1; side <= 1; side += 2){
+      var r = hash01(WORLD.seed + side * 7, wy, side);
+      if (r < 0.2) continue;
+      WORLD.items.push({
+        wy: wy + (hash01(WORLD.seed, wy, side * 3) - 0.5) * 40,
+        side: side,
+        biome: biomeAt(wy + side * 200),
+        size: 0.65 + hash01(WORLD.seed + 5, wy, side) * 0.95,
+        tone: hash01(WORLD.seed + 9, wy, side * 11)
+      });
+    }
+    WORLD.frontier -= 42 + hash01(WORLD.seed + 2, wy, 5) * 48;
+  }
+}
+
+function drawSceneryItem(it, x, y, pal){
+  var sz = it.size * scale;
+  ctx.save();
+  ctx.translate(x, y);
+  if (it.biome === 'desert'){
+    ctx.fillStyle = pal.far;
+    ctx.beginPath(); ctx.ellipse(0, 0, 26*sz, 13*sz, 0, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = pal.far2;
+    ctx.beginPath(); ctx.ellipse(-4*sz, -3*sz, 14*sz, 6.5*sz, 0, 0, Math.PI*2); ctx.fill();
+  } else if (it.biome === 'mountain'){
+    ctx.fillStyle = pal.far;
+    ctx.beginPath();
+    ctx.moveTo(-23*sz, 14*sz); ctx.lineTo(0, -21*sz); ctx.lineTo(23*sz, 14*sz);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.16)';
+    ctx.beginPath();
+    ctx.moveTo(-7*sz, -6*sz); ctx.lineTo(0, -21*sz); ctx.lineTo(7*sz, -6*sz);
+    ctx.closePath(); ctx.fill();
+  } else if (it.biome === 'town'){
+    var bw = (11 + it.tone * 13) * sz, bh = (18 + it.size * 30) * sz;
+    ctx.fillStyle = pal.far;
+    ctx.fillRect(-bw/2, -bh/2, bw, bh);
+    ctx.fillStyle = 'rgba(255,225,150,.5)';
+    for (var wx = 0; wx < 2; wx++){
+      for (var wy2 = 0; wy2 < 3; wy2++){
+        if (hash01(it.wy, wx, wy2) > 0.42){
+          ctx.fillRect(-bw/2 + 2.5*sz + wx*(bw/2), -bh/2 + 3.5*sz + wy2*(bh/3.6), 2.6*sz, 2.6*sz);
+        }
+      }
+    }
+  } else {
+    ctx.strokeStyle = pal.far2; ctx.lineWidth = 2.6*sz; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 13*sz); ctx.lineTo(0, -7*sz); ctx.stroke();
+    ctx.fillStyle = pal.far;
+    for (var f = 0; f < 5; f++){
+      var a = -Math.PI/2 + (f - 2) * 0.62;
+      ctx.beginPath();
+      ctx.ellipse(Math.cos(a)*9*sz, -7*sz + Math.sin(a)*5*sz, 9*sz, 3*sz, a, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawScenery(){
+  var pal = WORLD.palette, i;
+  for (i = WORLD.items.length - 1; i >= 0; i--){
+    if (WORLD.items[i].wy + G.scroll > H + 280) WORLD.items.splice(i, 1);
+  }
+  for (var s = -1; s <= 1; s += 2){
+    ctx.save();
+    ctx.beginPath();
+    if (s < 0) ctx.rect(0, 0, Math.max(0, roadX - 2), H);
+    else ctx.rect(roadX + roadW + 2, 0, Math.max(0, W - roadX - roadW - 2), H);
+    ctx.clip();
+    for (i = 0; i < WORLD.items.length; i++){
+      var it = WORLD.items[i];
+      if (it.side !== s) continue;
+      var y = it.wy + G.scroll;
+      if (y < -140 || y > H + 140) continue;
+      var band = s < 0 ? roadX : (W - roadX - roadW);
+      if (band < 12) continue;
+      var x = s < 0 ? 3 + it.tone * (band - 6) : roadX + roadW + 3 + it.tone * (band - 6);
+      drawSceneryItem(it, x, y, pal);
+    }
+    ctx.restore();
+  }
+}
+
 function drawRoad(){
+  var pal = WORLD.palette;
   var dashPeriod = 90 * scale;
   var off = G.scroll % dashPeriod;
 
-  // خلفية (ليل بنفسجي)
+  // خلفية مولّدة
   var bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#1a0b2e');
-  bg.addColorStop(0.5, '#150a26');
-  bg.addColorStop(1, '#0d0619');
+  bg.addColorStop(0, pal.bg[0]);
+  bg.addColorStop(0.5, pal.bg[1]);
+  bg.addColorStop(1, pal.bg[2]);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // نجوم خفيفة فوق
+  // توهج أفق بعيد
+  var hor = ctx.createLinearGradient(0, 0, 0, H * 0.42);
+  hor.addColorStop(0, hexA(pal.accent, 0.14));
+  hor.addColorStop(1, hexA(pal.accent, 0));
+  ctx.fillStyle = hor;
+  ctx.fillRect(0, 0, W, H * 0.42);
+
+  // نجوم
   ctx.save();
-  ctx.globalAlpha = 0.5;
-  ctx.fillStyle = '#c4b5fd';
-  for (var s = 0; s < 26; s++){
-    var sx = ((s * 137.5) % W);
-    var sy = ((s * 83.3 + G.scroll * 0.04) % (H * 0.42));
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = pal.accent;
+  for (var st = 0; st < 24; st++){
+    var sx = ((st * 137.5) % W);
+    var sy = ((st * 83.3 + G.scroll * 0.05) % (H * 0.5));
     ctx.fillRect(sx, sy, 1.6, 1.6);
   }
   ctx.restore();
 
-  // الأكتاف (رمال ليلية)
-  ctx.fillStyle = '#241238';
+  // الأرض على الجناب
+  ctx.fillStyle = pal.ground;
   ctx.fillRect(0, 0, roadX, H);
   ctx.fillRect(roadX + roadW, 0, W - roadX - roadW, H);
 
-  // حبات رمل على الأكتاف
-  ctx.save();
-  ctx.globalAlpha = 0.45;
-  ctx.fillStyle = '#402a63';
-  for (var d = 0; d < 34; d++){
-    var leftSide = (d % 2) === 0;
-    var bandW = leftSide ? (roadX - 8) : (W - (roadX + roadW) - 8);
-    if (bandW < 8) continue;
-    var ddx = 3 + ((d * 53) % Math.max(1, Math.floor(bandW) - 4));
-    var ddx2 = leftSide ? ddx : roadX + roadW + 4 + ddx;
-    var ddy = ((d * 173 + G.scroll) % (H + 60)) - 30;
-    ctx.fillRect(ddx2, ddy, 2.2 * scale, 5 * scale);
-  }
-  ctx.restore();
+  // حافة ترابية قريبة من الطريق
+  ctx.fillStyle = pal.verge;
+  ctx.globalAlpha = 0.55;
+  ctx.fillRect(Math.max(0, roadX - 12 * scale), 0, 12 * scale, H);
+  ctx.fillRect(roadX + roadW, 0, Math.min(12 * scale, W - roadX - roadW), H);
+  ctx.globalAlpha = 1;
+
+  // العالم المولّد
+  drawScenery();
 
   // عمود نور على الأكتاف
   ctx.save();
   ctx.globalAlpha = 0.85;
-  var spacing = 220 * scale;
+  var spacing = 240 * scale;
   var base = G.scroll % spacing;
   for (var i = -1; i < H / spacing + 2; i++){
     var y = i * spacing + base;
-    // عمود نور يمين
-    ctx.fillStyle = '#2f1b4d';
-    ctx.fillRect(roadX + roadW + 6*scale, y, 3*scale, 46*scale);
-    var gl = ctx.createRadialGradient(roadX + roadW + 7*scale, y, 2, roadX + roadW + 7*scale, y, 34*scale);
-    gl.addColorStop(0, 'rgba(255,226,160,.30)');
-    gl.addColorStop(1, 'rgba(255,226,160,0)');
+    ctx.fillStyle = pal.lamp;
+    ctx.fillRect(roadX + roadW + 7*scale, y, 3*scale, 44*scale);
+    var gl = ctx.createRadialGradient(roadX + roadW + 8*scale, y, 2, roadX + roadW + 8*scale, y, 30*scale);
+    gl.addColorStop(0, pal.glow);
+    gl.addColorStop(1, hexA(pal.accent, 0));
     ctx.fillStyle = gl;
-    ctx.beginPath(); ctx.arc(roadX + roadW + 7*scale, y, 26*scale, 0, Math.PI*2); ctx.fill();
-    // عمود نور يسار (مزحزح)
+    ctx.beginPath(); ctx.arc(roadX + roadW + 8*scale, y, 26*scale, 0, Math.PI*2); ctx.fill();
     var y2 = y + spacing * 0.5;
-    ctx.fillStyle = '#2f1b4d';
-    ctx.fillRect(roadX - 9*scale, y2, 3*scale, 46*scale);
-    var gl2 = ctx.createRadialGradient(roadX - 8*scale, y2, 2, roadX - 8*scale, y2, 34*scale);
-    gl2.addColorStop(0, 'rgba(255,226,160,.24)');
-    gl2.addColorStop(1, 'rgba(255,226,160,0)');
+    ctx.fillStyle = pal.lamp;
+    ctx.fillRect(roadX - 10*scale, y2, 3*scale, 44*scale);
+    var gl2 = ctx.createRadialGradient(roadX - 9*scale, y2, 2, roadX - 9*scale, y2, 30*scale);
+    gl2.addColorStop(0, pal.glow);
+    gl2.addColorStop(1, hexA(pal.accent, 0));
     ctx.fillStyle = gl2;
-    ctx.beginPath(); ctx.arc(roadX - 8*scale, y2, 26*scale, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(roadX - 9*scale, y2, 26*scale, 0, Math.PI*2); ctx.fill();
   }
   ctx.restore();
 
   // أسفلت
   var rg = ctx.createLinearGradient(roadX, 0, roadX + roadW, 0);
-  rg.addColorStop(0, '#1c1129');
-  rg.addColorStop(0.5, '#241733');
-  rg.addColorStop(1, '#1c1129');
+  rg.addColorStop(0, pal.road[0]);
+  rg.addColorStop(0.5, pal.road[1]);
+  rg.addColorStop(1, pal.road[0]);
   ctx.fillStyle = rg;
   ctx.fillRect(roadX, 0, roadW, H);
 
   // خطوط الخطوط
-  ctx.strokeStyle = 'rgba(206,186,240,.42)';
+  ctx.strokeStyle = pal.dash;
   ctx.lineWidth = 4 * scale;
   ctx.setLineDash([26*scale, 34*scale]);
   ctx.lineDashOffset = -off;
@@ -629,17 +798,17 @@ function drawRoad(){
   ctx.setLineDash([]);
 
   // خط أبيض داخل الحافة
-  ctx.fillStyle = 'rgba(255,255,255,.35)';
+  ctx.fillStyle = 'rgba(255,255,255,.32)';
   ctx.fillRect(roadX + 6*scale, 0, 2*scale, H);
   ctx.fillRect(roadX + roadW - 8*scale, 0, 2*scale, H);
 
   // حواف نيون
   ctx.save();
-  ctx.shadowColor = '#a855f7'; ctx.shadowBlur = 16;
-  ctx.fillStyle = '#a855f7';
+  ctx.shadowColor = pal.edgeL; ctx.shadowBlur = 16;
+  ctx.fillStyle = pal.edgeL;
   ctx.fillRect(roadX - 3*scale, 0, 3*scale, H);
-  ctx.shadowColor = '#22d3ee';
-  ctx.fillStyle = '#22d3ee';
+  ctx.shadowColor = pal.edgeR;
+  ctx.fillStyle = pal.edgeR;
   ctx.fillRect(roadX + roadW, 0, 3*scale, H);
   ctx.restore();
 }
@@ -803,6 +972,7 @@ window.addEventListener('orientationchange', function(){ setTimeout(resize, 220)
 if (window.visualViewport){ window.visualViewport.addEventListener('resize', resize); }
 
 resize();
+newRun();
 elBest.textContent = G.best;
 requestAnimationFrame(loop);
 
@@ -821,6 +991,13 @@ if (location.search.indexOf('demo') >= 0){
   ];
   G.coins = [{x: lanes[1], y: H*0.62, r:13*scale, t:1, kind:'coin'}, {x: lanes[0], y: H*0.44, r:13*scale, t:2, kind:'coin'}];
   G.shield = true; elShield.classList.add('on');
+  var ms = location.search.match(/seed=(\d+)/);
+  if (ms){
+    WORLD.seed = parseInt(ms[1], 10) % 99999;
+    WORLD.palette = PALETTES[WORLD.seed % PALETTES.length];
+    WORLD.items = []; WORLD.frontier = H + 140; WORLD.startBiome = biomeAt(0);
+    genScenery();
+  }
   G.paused = true;
   syncHud();
 } else if (location.search.indexOf('autostart') >= 0){
