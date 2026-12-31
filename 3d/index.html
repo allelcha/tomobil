@@ -66,6 +66,38 @@
     .screen h1{font-size:34px}.screen h2{font-size:26px}.score{font-size:40px}
     .screen .tag{display:none}
   }
+
+  /* ---------- المقود ---------- */
+  #wheel{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));right:16px;
+    width:132px;height:132px;pointer-events:auto;touch-action:none;z-index:6;
+    filter:drop-shadow(0 8px 22px rgba(0,0,0,.5));
+    transition:transform .11s ease-out;will-change:transform;}
+  #wheel.grab{transition:none;}
+  #wheel svg{width:100%;height:100%;display:block;}
+
+  /* ---------- وجّه التيليفون بالعرض ---------- */
+  #rotate{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;
+    gap:12px;background:rgba(7,4,14,.88);backdrop-filter:blur(6px);text-align:center;padding:24px;}
+  #rotate .ph{font-size:46px;animation:turn 1.8s ease-in-out infinite;}
+  @keyframes turn{0%,100%{transform:rotate(-18deg);}50%{transform:rotate(84deg);}}
+  #rotate p{margin:0;font-size:15px;opacity:.88;line-height:1.7;max-width:300px;}
+  #rotate button{appearance:none;border:0;border-radius:16px;padding:13px 30px;font-size:16px;font-weight:800;color:#fff;
+    background:linear-gradient(180deg,#a78bfa,#6d28d9);font-family:inherit;}
+  @media (orientation:portrait) and (max-width:620px){ #rotate{display:flex;} }
+
+  /* ---------- بالعرض ---------- */
+  @media (orientation:landscape){
+    .hud-top{top:calc(6px + env(safe-area-inset-top));gap:6px;}
+    .pill{min-width:60px;padding:4px 10px;border-radius:12px;}
+    .pill span{font-size:17px;}
+    .pill small{font-size:9px;}
+    .biome{top:calc(58px + env(safe-area-inset-top));font-size:11px;}
+    #brake{width:74px;height:74px;bottom:calc(12px + env(safe-area-inset-bottom));left:14px;font-size:13px;}
+    #wheel{width:108px;height:108px;bottom:calc(10px + env(safe-area-inset-bottom));right:12px;}
+    .screen h1{font-size:34px;}
+    .screen .tag{display:none;}
+    .screen button{padding:12px 34px;font-size:17px;}
+  }
 </style>
 </head>
 <body>
@@ -81,6 +113,29 @@
 </div>
 
 <div id="brake" class="hidden">فران</div>
+
+<div id="wheel" class="hidden" aria-label="المقود">
+  <svg viewBox="0 0 100 100">
+    <defs>
+      <linearGradient id="wg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#3b2a5e"/><stop offset="1" stop-color="#170f2b"/>
+      </linearGradient>
+    </defs>
+    <circle cx="50" cy="50" r="45" fill="url(#wg)" stroke="#8b5cf6" stroke-width="5"/>
+    <circle cx="50" cy="50" r="37" fill="none" stroke="#a78bfa" stroke-width="1.4" opacity=".45"/>
+    <path d="M50 50 L50 13 M50 50 L18 67 M50 50 L82 67" stroke="#8b5cf6" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="50" cy="50" r="10" fill="#a78bfa"/>
+    <circle cx="50" cy="50" r="3.6" fill="#0b0714"/>
+    <path d="M50 5 L50 13" stroke="#ffc65c" stroke-width="6" stroke-linecap="round"/>
+  </svg>
+</div>
+
+<div id="rotate">
+  <div class="ph">📱</div>
+  <p>دوّر التيليفون بالعرض ↔ باش تسوق مريح</p>
+  <button id="landBtn">خليها بالعرض</button>
+</div>
+
 
 <div id="menu" class="screen">
   <h1>طوموبيل <span>3D</span></h1>
@@ -1644,6 +1699,49 @@ canvas.addEventListener('pointerup', endTouch);
 canvas.addEventListener('pointercancel', endTouch);
 canvas.addEventListener('pointerleave', endTouch);
 
+
+/* ---------- المقود ---------- */
+var wheelEl = document.getElementById('wheel');
+var wheelDrag = false, wheelId = null, wheelStartX = 0;
+function wheelVisual(v) { wheelEl.style.transform = 'rotate(' + (v * 130).toFixed(1) + 'deg)'; }
+wheelEl.addEventListener('pointerdown', function (e) {
+  if (G.state !== 'play') return;
+  wheelDrag = true; wheelId = e.pointerId; wheelStartX = e.clientX;
+  wheelEl.classList.add('grab');
+  try { wheelEl.setPointerCapture(e.pointerId); } catch (err) {}
+  e.preventDefault(); e.stopPropagation();
+});
+wheelEl.addEventListener('pointermove', function (e) {
+  if (!wheelDrag || e.pointerId !== wheelId) return;
+  var v = clamp((e.clientX - wheelStartX) / 62, -1, 1);
+  G.steerInput = v; wheelVisual(v);
+  e.preventDefault();
+});
+function wheelEnd(e) {
+  if (e && e.pointerId !== wheelId) return;
+  wheelDrag = false; wheelId = null; G.steerInput = 0;
+  wheelEl.classList.remove('grab'); wheelVisual(0);
+}
+wheelEl.addEventListener('pointerup', wheelEnd);
+wheelEl.addEventListener('pointercancel', wheelEnd);
+wheelEl.addEventListener('lostpointercapture', wheelEnd);
+
+/* ---------- بالعرض ---------- */
+function isPhonePortrait() {
+  return window.matchMedia('(orientation:portrait) and (max-width:620px)').matches;
+}
+function goLandscape() {
+  var el = document.documentElement;
+  var p = el.requestFullscreen ? el.requestFullscreen() : Promise.resolve();
+  Promise.resolve(p).then(function () {
+    if (screen.orientation && screen.orientation.lock) {
+      try { screen.orientation.lock('landscape'); } catch (e) {}
+    }
+  }).catch(function () {});
+}
+var landBtn = document.getElementById('landBtn');
+if (landBtn) landBtn.addEventListener('click', goLandscape);
+
 var keys = {};
 window.addEventListener('keydown', function (e) {
   keys[e.key] = true;
@@ -1675,6 +1773,8 @@ function startRun() {
   document.getElementById('over').classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
   document.getElementById('brake').classList.remove('hidden');
+  wheelEl.classList.remove('hidden');
+  if (isPhonePortrait()) goLandscape();
   clock.getDelta();
 }
 
@@ -1691,6 +1791,7 @@ function crash() {
   document.getElementById('over').classList.remove('hidden');
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('brake').classList.add('hidden');
+  wheelEl.classList.add('hidden');
 }
 
 function toMenu() {
@@ -1699,6 +1800,7 @@ function toMenu() {
   document.getElementById('menu').classList.remove('hidden');
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('brake').classList.add('hidden');
+  wheelEl.classList.add('hidden');
 }
 
 /* ---------- كاميرا ---------- */
@@ -1743,6 +1845,7 @@ function updatePlay(dt) {
   // توجيه ناعم
   var steerRate = 1.9 + (1 - G.speed / MAX_SPEED) * 1.4;
   G.steer += (G.steerInput - G.steer) * clamp(dt * steerRate * 6, 0, 1);
+  if (!wheelDrag) wheelVisual(G.steer);
   var lateral = G.steer * (7.5 + G.speed * 0.10) * dt;
   G.lat = clamp(G.lat + lateral, -13, 13);
 
